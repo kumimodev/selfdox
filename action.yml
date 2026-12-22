@@ -1,34 +1,94 @@
-name: selfdox
-description: Find personal details, home network leaks and secrets before strangers do
+name: selfdox privacy audit
+description: See what a stranger can learn about you from your repository, and what links it to your other projects
 author: Weng Hong Choo
 branding: {icon: eye-off, color: purple}
 inputs:
   path:
-    description: Folder to check
+    description: Folder to check, relative to the workspace
     default: "."
   fail-on:
     description: Lowest severity that fails the job (error, warning or none)
     default: error
   history:
-    description: Also check every old commit (needs fetch-depth 0)
+    description: Also check every old commit and commit message (checkout with fetch-depth 0 to give it the history)
     default: "true"
+  dossier:
+    description: Add what a stranger could learn and write about you to the job summary. Off by default, because anyone can open the summary of a public repository
+    default: "false"
+  upload-sarif:
+    description: Upload the findings to the Security tab (code scanning). Needs permission security-events write
+    default: "false"
+outputs:
+  grade:
+    description: Privacy grade, A to F
+    value: ${{ steps.audit.outputs.grade }}
+  score:
+    description: Privacy score, 0 to 100
+    value: ${{ steps.audit.outputs.score }}
+  errors:
+    description: Problems that fail the job by default (each leaked value counts once)
+    value: ${{ steps.audit.outputs.errors }}
+  warnings:
+    description: Problems worth a look
+    value: ${{ steps.audit.outputs.warnings }}
+  sarif-file:
+    description: Path of the SARIF file, to upload or keep yourself
+    value: ${{ steps.audit.outputs.sarif-file }}
 runs:
   using: composite
   steps:
-    - name: Check
+    - name: Set up Python for selfdox
+      id: python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        update-environment: false   # leaves the Python of your later steps alone
+    - name: Install selfdox
       shell: bash
       env:
-        PG_PATH: ${{ inputs.path }}
-        PG_FAIL_ON: ${{ inputs.fail-on }}
-        PG_HISTORY: ${{ inputs.history }}
+        SD_PYTHON: ${{ steps.python.outputs.python-path }}
       run: |
-        python3 -m venv "$RUNNER_TEMP/selfdox"
-        "$RUNNER_TEMP/selfdox/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
-        pg="$RUNNER_TEMP/selfdox/bin/selfdox"
-        report="$RUNNER_TEMP/selfdox.json"
-        args=(scan "$PG_PATH" --full --no-self --read-only --fail-on none --report-format json --output "$report" --quiet)
-        [ "$PG_HISTORY" = "true" ] && args+=(--history)
-        "$pg" "${args[@]}"
-        "$pg" report --input "$report" --format github-annotations
-        "$pg" report --input "$report" --format markdown >> "$GITHUB_STEP_SUMMARY"
-        "$pg" gate --input "$report" --fail-on "$PG_FAIL_ON"
+        "$SD_PYTHON" -m venv "$RUNNER_TEMP/selfdox-venv"
+        if [ "$RUNNER_OS" = "Windows" ]; then py="$RUNNER_TEMP/selfdox-venv/Scripts/python.exe"; else py="$RUNNER_TEMP/selfdox-venv/bin/python"; fi
+        "$py" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+        echo "SD_VENV_PY=$py" >> "$GITHUB_ENV"
+    - name: Audit
+      id: audit
+      shell: bash
+      env:
+        SD_PATH: ${{ inputs.path }}
+        SD_HISTORY: ${{ inputs.history }}
+        SD_DOSSIER: ${{ inputs.dossier }}
+        PYTHONUTF8: "1"
+      run: |
+        sarif="$RUNNER_TEMP/selfdox.sarif"
+        args=(audit "$SD_PATH" --no-self --fail-on none --annotations --summary "$GITHUB_STEP_SUMMARY"
+              --sarif "$sarif" --outputs "$GITHUB_OUTPUT")
+        [ "$SD_HISTORY" = "true" ] || args+=(--no-history)
+        [ "$SD_DOSSIER" = "true" ] && args+=(--dossier)
+        "$SD_VENV_PY" -m selfdox "${args[@]}"
+        echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+        if [ "$SD_HISTORY" = "true" ] && [ "$(git -C "$SD_PATH" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
+          echo "::notice title=selfdox::Only the latest commit was checked. Add fetch-depth: 0 to actions/checkout to check every old commit."
+        fi
+    - name: Upload to code scanning
+      if: inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.audit.outputs.sarif-file }}
+        category: selfdox
+    - name: Result
+      shell: bash
+      env:
+        SD_FAIL_ON: ${{ inputs.fail-on }}
+        SD_GRADE: ${{ steps.audit.outputs.grade }}
+        SD_SCORE: ${{ steps.audit.outputs.score }}
+        SD_ERRORS: ${{ steps.audit.outputs.errors }}
+        SD_WARNINGS: ${{ steps.audit.outputs.warnings }}
+      run: |
+        echo "selfdox: grade $SD_GRADE ($SD_SCORE/100), $SD_ERRORS to fix, $SD_WARNINGS warnings"
+        case "$SD_FAIL_ON" in
+          none) exit 0 ;;
+          warning) [ $((SD_ERRORS + SD_WARNINGS)) -eq 0 ] ;;
+          *) [ "$SD_ERRORS" -eq 0 ] ;;
+        esac

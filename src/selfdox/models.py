@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum, IntEnum
 from typing import Any
 
+from . import __version__
+
 
 class ExitCode(IntEnum):
     """Mode-independent exit-code contract.
@@ -166,7 +168,7 @@ class ScanResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "tool": "selfdox",
-            "version": "2.1.0",
+            "version": __version__,
             "config_path": self.config_path,
             "summary": {
                 "total": len(self.findings),

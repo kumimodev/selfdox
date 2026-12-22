@@ -20,8 +20,11 @@ def _yaml(name: str):
 
 def test_action_and_hook_definitions() -> None:
     action = _yaml("action.yml")
-    script = action["runs"]["steps"][0]["run"]
-    assert "${{" not in script, "inputs must go through env, or they can inject shell commands"
+    scripts = [step["run"] for step in action["runs"]["steps"] if "run" in step]
+    assert len(scripts) >= 3
+    for script in scripts:
+        assert "${{" not in script, "inputs must go through env, or they can inject shell commands"
+    assert set(action["outputs"]) >= {"grade", "score", "errors", "warnings", "sarif-file"}
     (hook,) = _yaml(".pre-commit-hooks.yaml")
     args = build_parser().parse_args(hook["entry"].split()[1:])
     assert (args.command, args.hook_type) == ("hook", "pre-commit")

@@ -228,7 +228,7 @@ repos:
 </details>
 
 <details>
-<summary><b>GitHub Actions</b></summary>
+<summary><b>GitHub Actions</b>: grade, fix hints and line notes on every pull request</summary>
 
 ```yaml
 steps:
@@ -236,6 +236,10 @@ steps:
     with: { fetch-depth: 0 }   # full history
   - uses: kumimodev/selfdox@v3.0.0
 ```
+
+The job summary shows the grade and every problem with how to fix it, and the notes appear on the lines in the pull
+request. Works on Linux, macOS and Windows runners. Options for the Security tab, the dossier and outputs:
+[CI](docs/ci.md).
 </details>
 
 <details>

@@ -39,6 +39,10 @@ PortfolioGuard is now **selfdox**.
 - `selfdox apart` blocks a commit that adds a profile link or tracking ID the other project also has (a different Google Analytics property of the same account counts), and warns about a shared website domain.
 - New guide: [How an anonymous project gets linked to you](docs/unmasking.md).
 - Windows: git output is always read as UTF-8, so non-English file names and commit messages are no longer garbled. Tests no longer assume Linux file permissions, `HOME` or file names, and the signed-key test is skipped where gpg cannot make a throwaway key (macOS runners).
+- GitHub Action rebuilt on `selfdox audit`: a job summary with the grade, each problem and how to fix it; line notes with the fix; outputs `grade`, `score`, `errors`, `warnings`, `sarif-file`; optional upload to the Security tab (`upload-sarif`); the dossier only when asked (`dossier: true`), because run summaries of public repositories are public. It now works on Windows runners, uses its own Python without changing yours, and says when the checkout has no history. Tested in CI on Linux, macOS and Windows against a planted mock leak.
+- `selfdox audit --summary FILE --sarif FILE --outputs FILE --annotations [--dossier]`, for any CI.
+- Fixed: the JSON report and SARIF said version 2.1.0 instead of the real version.
+- Fixed: the Action's summary printed the runner's full folder path.
 - README: a new look. A banner, a picture of the twelve kinds of trace, a live test badge, and an animated GIF where two made-up accounts are linked by the same login, SSH key, analytics account and commit times. The GIF is drawn in a browser by `scripts/demo_gif.py` from real `selfdox audit --json` output, and the script stops if selfdox does not report those links. `scripts/readme_art.py` draws the banner and cards. The example projects now share an SSH key and an analytics account.
 - More profiles: Steam, Ko-fi, Patreon, Buy Me a Coffee and GitHub Sponsors pages (shop items, join pages and placeholders are not profiles).
 - Every new kind of finding comes with a plain "what to do" line in the terminal, HTML and JSON reports.

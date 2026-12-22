@@ -54,6 +54,12 @@ def _add_audit_parser(sub: Any) -> None:
     p.add_argument("--private-config", default=None, help="Private rules file, or 'none'")
     p.add_argument("--no-self", action="store_true", help="Do not detect this computer's own details")
     p.add_argument("--verbose", "-v", action="store_true", help="Show low-risk findings too")
+    ci = p.add_argument_group("CI", "Used by the GitHub Action; they work in any CI")
+    ci.add_argument("--summary", metavar="FILE", help="Append a Markdown summary (grade, findings, how to fix them)")
+    ci.add_argument("--dossier", action="store_true", help="With --summary: include the dossier")
+    ci.add_argument("--sarif", metavar="FILE", help="Write SARIF for GitHub code scanning")
+    ci.add_argument("--annotations", action="store_true", help="Print GitHub annotations instead of the report")
+    ci.add_argument("--outputs", metavar="FILE", help="Append grade, score and counts as key=value lines")
 
 
 def _add_setup_parsers(sub: Any) -> None:
@@ -333,8 +339,13 @@ def _audit_paths(
                     key=lambda g: g[1], default=("A", 100))
         Path(args.badge).expanduser().write_text(exposure.badge_svg(worst[0]), encoding="utf-8")
         print(f"Wrote {args.badge}", file=sys.stderr)
+    _write_ci(args, repos)
     if args.as_json:
         print(json.dumps(exposure.to_dict(repos), indent=2, ensure_ascii=False))
+    elif getattr(args, "annotations", False):
+        from . import ci_report
+
+        print(ci_report.annotations(repos, ci_report.workspace()))
     else:
         st = Style(use_color())
         print(exposure.render_text(repos, st, show_info=args.verbose))
@@ -345,6 +356,21 @@ def _audit_paths(
                 print(f"    {st(command.ljust(32), 'cyan')} {st(why, 'dim')}")
             print()
     return exposure.exit_code(repos, args.fail_on)
+
+
+def _write_ci(args: argparse.Namespace, repos: list[exposure.RepoExposure]) -> None:
+    if not any(getattr(args, name, None) for name in ("summary", "sarif", "outputs")):
+        return
+    from . import ci_report
+
+    if getattr(args, "summary", None):
+        shallow = not args.no_history and any(ci_report.is_shallow(r.path) for r in repos)
+        with open(Path(args.summary).expanduser(), "a", encoding="utf-8") as fh:
+            fh.write(ci_report.summary(repos, dossier=args.dossier, shallow=shallow))
+    if getattr(args, "sarif", None):
+        Path(args.sarif).expanduser().write_text(ci_report.sarif(repos, ci_report.workspace()), encoding="utf-8")
+    if getattr(args, "outputs", None):
+        ci_report.write_outputs(str(Path(args.outputs).expanduser()), ci_report.outputs(repos))
 
 
 def next_steps(repos: Sequence[exposure.RepoExposure], paths: Sequence[Path]) -> list[tuple[str, str]]:
