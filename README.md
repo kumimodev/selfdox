@@ -215,33 +215,36 @@ has. The push check reads each new commit, so a leak you added and then deleted 
 `selfdox init` teaches it more than the current computer knows: your Tailscale machines, SSH hosts and saved Wi-Fi
 networks. They are saved to a private file in your home folder.
 
+### On GitHub
+
+Add two lines to a workflow and every push and pull request gets a privacy grade, the problems in plain words with
+how to fix them, and notes on the lines themselves:
+
+```yaml
+- uses: actions/checkout@v7
+  with: { fetch-depth: 0 }   # full history
+- uses: kumimodev/selfdox@v3.1.0
+  with: { comment: true }    # optional: one comment on the pull request, updated on each push
+```
+
+<p align="center"><img src="docs/pr-comment.png" width="80%" alt="A pull request comment by selfdox: grade B, a Tailscale hostname to replace with a placeholder and a home folder path to replace with ~ or $HOME"></p>
+
+Linux, macOS and Windows runners, about 5 seconds on Linux. Findings can also go to the Security tab, and the dossier is
+only added when you ask, because anyone can open the summary of a public repository's run. All options:
+[CI](docs/ci.md).
+
 <details>
 <summary><b>pre-commit framework</b></summary>
 
 ```yaml
 repos:
   - repo: https://github.com/kumimodev/selfdox
-    rev: v3.0.0
+    rev: v3.1.0
     hooks:
       - id: selfdox
 ```
 </details>
 
-<details>
-<summary><b>GitHub Actions</b>: grade, fix hints and line notes on every pull request</summary>
-
-```yaml
-steps:
-  - uses: actions/checkout@v7
-    with: { fetch-depth: 0 }   # full history
-  - uses: kumimodev/selfdox@v3.0.0
-```
-
-The job summary shows the grade and every problem with how to fix it, and the notes appear on the lines in the pull
-request. Add `comment: true` for one pull request comment that updates itself. Works on Linux, macOS and Windows
-runners. Options for the Security tab, the dossier and outputs:
-[CI](docs/ci.md).
-</details>
 
 <details>
 <summary><b>Before you publish a package</b></summary>
