@@ -434,7 +434,8 @@ class Scanner:
                 if self.run_custom:
                     try:
                         native, stats.commits_scanned = scan_history(
-                            repo_root, self.engine, known={finding_key(f) for f in all_findings}
+                            repo_root, self.engine, known={finding_key(f) for f in all_findings},
+                            workers=min(4, os.cpu_count() or 1),
                         )
                         all_findings.extend(native)
                     except HistoryError as exc:

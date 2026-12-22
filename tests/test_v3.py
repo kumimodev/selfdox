@@ -638,3 +638,22 @@ def test_package_authors_are_names(tmp_path, file: str, text: str) -> None:
 
     (tmp_path / file).write_text(text)
     assert copyright_names(tmp_path) == ["Marjorie Quill"]
+
+
+def test_history_scan_on_workers_matches_one_process(temp_git_repo, monkeypatch) -> None:
+    """Benign unit-test mocks: home folders committed over many changes, scanned serially and on workers."""
+    from selfdox import history
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    for i in range(30):
+        temp_git_repo.write(f"f{i}.sh", f"cd /home/marjorie{i % 3}/site\n")
+        temp_git_repo.stage(".")
+        temp_git_repo.commit(f"c{i}")
+    monkeypatch.setattr(history, "_WINDOW", 8)  # force several windows on this small history
+    cfg = load_config(repo_root=temp_git_repo.root, private_config="none", detect_self=False)
+    runs = []
+    for workers in (1, 2):
+        found, _ = history.scan_history(temp_git_repo.root, CustomRulesEngine(cfg), workers=workers)
+        runs.append(sorted((f.rule_id, f.file_path, f.line_number, f.message) for f in found))
+    assert runs[0] == runs[1] and runs[0]

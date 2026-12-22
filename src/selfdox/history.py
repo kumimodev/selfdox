@@ -6,6 +6,7 @@ Deleting a leak in a later commit does not remove it: anyone can still read the 
 
 from __future__ import annotations
 
+import itertools
 import re
 import subprocess
 import tempfile
@@ -93,6 +94,7 @@ def scan_history(
     *,
     known: set[tuple[str, str]] | None = None,
     max_commits: int | None = None,
+    workers: int = 1,
 ) -> tuple[list[Finding], int]:
     """Scan added lines. Returns (findings, commits seen); each distinct leak is reported once.
 
@@ -102,11 +104,13 @@ def scan_history(
     commits: set[str] = set()
     result: dict[tuple[str, str], Finding] = {}
     known = known or set()
-    for sha, path, added in iter_added_lines(repo_root, revs or ["--all"], max_commits):
-        commits.add(sha)
-        if not path or engine.should_exclude(path):
-            continue
-        findings, _ = engine.scan_text(path, "\n".join(text for _, text in added), brands=False, code=False)
+    def wanted() -> Iterator[tuple[str, str, list[tuple[int, str]]]]:
+        for sha, path, added in iter_added_lines(repo_root, revs or ["--all"], max_commits):
+            commits.add(sha)
+            if path and not engine.should_exclude(path):
+                yield sha, path, added
+
+    for sha, path, added, findings in _scan_changes(engine, wanted(), workers):
         for f in findings:
             key = finding_key(f)
             if key in known:
@@ -122,6 +126,42 @@ def scan_history(
             result[key] = f
     mark_pushed(repo_root, list(result.values()))
     return list(result.values()), len(commits)
+
+
+_WINDOW = 2000  # changes handed to the workers at a time: memory stays flat on long histories
+_worker_engine: CustomRulesEngine | None = None
+
+
+def _init_history_worker(config: object) -> None:
+    global _worker_engine
+    _worker_engine = CustomRulesEngine(config)  # type: ignore[arg-type]
+
+
+def _scan_change(item: tuple[str, str]) -> list[Finding]:
+    path, text = item
+    if _worker_engine is None:
+        raise RuntimeError("history worker not initialised")
+    return _worker_engine.scan_text(path, text, brands=False, code=False)[0]
+
+
+def _scan_changes(
+    engine: CustomRulesEngine, changes: Iterator[tuple[str, str, list[tuple[int, str]]]], workers: int
+) -> Iterator[tuple[str, str, list[tuple[int, str]], list[Finding]]]:
+    """Scan each change's added lines, on several processes for long histories. Results keep git's order."""
+    first = list(itertools.islice(changes, _WINDOW))
+    if workers <= 1 or len(first) < _WINDOW // 4:
+        for sha, path, added in itertools.chain(first, changes):
+            yield sha, path, added, engine.scan_text(path, "\n".join(t for _, t in added), brands=False, code=False)[0]
+        return
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=workers, initializer=_init_history_worker, initargs=(engine.config,)) as pool:
+        window = first
+        while window:
+            texts = [(path, "\n".join(t for _, t in added)) for _, path, added in window]
+            for (sha, path, added), findings in zip(window, pool.map(_scan_change, texts, chunksize=64), strict=True):
+                yield sha, path, added, findings
+            window = list(itertools.islice(changes, _WINDOW))
 
 
 def mark_pushed(repo_root: Path, findings: list[Finding]) -> None:
