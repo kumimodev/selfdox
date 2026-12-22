@@ -36,6 +36,7 @@ def test_outputs_summary_and_sarif(project: Path, tmp_path: Path, capsys) -> Non
     assert values["grade"] in "BCDF" and int(values["score"]) < 95
     assert int(values["errors"]) >= 1 and int(values["warnings"]) >= 1
     assert "grade **" in summary and "How to fix" in summary
+    assert summary.startswith("## 🔴")  # a problem to fix is red, whatever the letter
     assert "nas.tail1a2b3c.ts.net" in summary
     # Locations are relative: the runner's own folders never appear.
     assert str(tmp_path) not in summary

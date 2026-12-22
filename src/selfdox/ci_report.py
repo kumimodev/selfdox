@@ -17,7 +17,6 @@ from .reporters import _escape_gha, format_sarif
 from .ui import fix_hint, group_findings, location, plural, safe
 
 _DOT = {"error": "🔴", "warning": "🟠", "info": "🔵"}
-_GRADE = {"A": "🟢", "B": "🟢", "C": "🟡", "D": "🔴", "F": "🔴"}
 _DOCS = "https://github.com/kumimodev/selfdox/blob/main/docs"
 
 
@@ -119,7 +118,8 @@ def summary(repos: Sequence[RepoExposure], *, dossier: bool = False, shallow: bo
         warnings = [g for g in groups if g[0].severity == "warning"]
         notes = [g for g in groups if g[0].severity == "info"]
         s = repo.result.stats
-        out.append(f"## {_GRADE[letter]} selfdox · {_md(repo.name)} · grade **{letter}** · {score}/100")
+        light = "🔴" if errors else "🟡" if warnings else "🟢"  # matches whether the check fails, not the letter
+        out.append(f"## {light} selfdox · {_md(repo.name)} · grade **{letter}** · {score}/100")
         out.append("")
         verdict = ("**No leaks found.**" if not errors and not warnings else
                    f"**{plural(len(errors), 'problem')} to fix**, {plural(len(warnings), 'warning')} worth a look")
