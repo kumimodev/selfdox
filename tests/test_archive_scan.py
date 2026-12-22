@@ -209,3 +209,16 @@ def test_scanner_history_missing_binary_note_no_error(tmp_path: Path) -> None:
     assert not res.errors
     assert "trufflehog-history" in res.stats.oss_tools_skipped
     assert any("full-history" in n for n in res.stats.notes)
+
+
+def test_trufflehog_redacted_text_is_masked(tmp_path) -> None:
+    """Benign unit-test mock: TruffleHog's Redacted field keeps the start of a private key."""
+    import json as _json
+
+    from selfdox import archive_scan
+
+    item = {"DetectorName": "PrivateKey", "Verified": False,
+            "Redacted": "-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiGmockmock",
+            "SourceMetadata": {"Data": {"Filesystem": {"file": str(tmp_path / "k.pem"), "line": 1}}}}
+    findings, _ = archive_scan.parse_trufflehog_json(_json.dumps(item), tmp_path, "error")
+    assert findings[0].snippet == "-----BEGIN PRIVATE KEY----- ********"

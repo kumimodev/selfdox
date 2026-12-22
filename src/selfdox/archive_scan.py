@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from .config import Config
 from .models import Finding
-from .oss_runners import _relativize
+from .oss_runners import _relativize, safe_redacted
 from .rules_engine import is_archive_path, is_likely_binary
 
 BINARY = "trufflehog"
@@ -81,7 +81,7 @@ def parse_trufflehog_json(
             extra = {"commit": str(fs_meta.get("commit", "")), "scope": "history"}
         kind = "history" if history else "archive"
         detector = str(item.get("DetectorName") or "trufflehog-secret")
-        snippet = str(item.get("Redacted") or "")[:120]
+        snippet = safe_redacted(str(item.get("Redacted") or ""))
         if is_suppressed is not None and is_suppressed(rel, snippet):
             suppressed += 1
             continue

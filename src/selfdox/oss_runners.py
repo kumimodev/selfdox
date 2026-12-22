@@ -59,6 +59,12 @@ def _relativize(file_path: str, repo_root: Path) -> str:
     return norm
 
 
+def safe_redacted(text: str) -> str:
+    """TruffleHog's "Redacted" text keeps part of private keys: mask it like everything else."""
+    text = text[:200]
+    return mask(text) if text.startswith("-----BEGIN") else redact(text)[:120]
+
+
 def _gitleaks_finding(leak: dict[str, Any], file_path: str, severity: str) -> Finding:
     """Convert one result, masking the secret here. gitleaks' own redaction would hide whether two
     results are the same secret, and its raw output only ever travels through a pipe."""
@@ -224,7 +230,7 @@ class TrufflehogRunner(OSSRunner):
                     file_path=rel,
                     line_number=int(fs_meta.get("line", 1) or 1),
                     message=f"Trufflehog detected secret ({detector})",
-                    snippet=str(item.get("Redacted", ""))[:120],
+                    snippet=safe_redacted(str(item.get("Redacted", ""))),
                     metadata={"verified": bool(item.get("Verified", False))},
                 )
             )

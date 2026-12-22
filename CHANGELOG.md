@@ -11,7 +11,7 @@
 - The Action runs on current versions of the Actions it uses, pinned to exact commits, so runs no longer warn that Node.js 20 is deprecated. Dependabot keeps them current.
 
 ### Fixed
-- **A whole private key could appear in the output.** When gitleaks found a private key, its full text was shown in the terminal, the HTML and JSON reports, and in CI. Keys are now shown as their first line only (`-----BEGIN PRIVATE KEY----- ********`). Checked on the 14-repository benchmark: no key text in any output.
+- **A whole private key could appear in the output.** When gitleaks found a private key, its full text was shown in the terminal, the HTML and JSON reports, and in CI. Keys are now shown as their first line only (`-----BEGIN PRIVATE KEY----- ********`). TruffleHog's "redacted" text, which kept the start of a private key, is masked the same way. Checked on the benchmark: of 30 raw secrets gitleaks lists in 10 of the repositories, none appears unmasked in any output (terminal, JSON, HTML, job summary, SARIF, line notes).
 - TruffleHog runs without checking keys (checking would send them to outside services), so a key only TruffleHog suspects is now a warning instead of a block. Keys the built-in rules or gitleaks also find still block. On the benchmark this removed 7 false blocks (pictures in notebooks and example connection strings); the 2 projects that fail are the ones with real private keys committed as examples.
 - The JSON report and SARIF said version 2.1.0 instead of the real version.
 - The Action's summary printed the runner's full folder path.
