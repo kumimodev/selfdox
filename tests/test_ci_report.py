@@ -159,3 +159,18 @@ def test_summary_wording_without_git_or_errors(tmp_path: Path) -> None:
     text = summary.read_text(encoding="utf-8")
     assert "Nothing that must be fixed" in text and "not a git repository" in text
     assert text.startswith("## 🟡")
+
+
+def test_many_values_of_one_kind_share_a_row(temp_git_repo, tmp_path: Path, monkeypatch) -> None:
+    lines = "".join(f"host{i} = 192.168.56.{i + 10}\n" for i in range(6))  # benign unit-test mock addresses
+    temp_git_repo.write("inventory.ini", lines + "backup /home/marjorie/x\n")
+    temp_git_repo.stage(".")
+    temp_git_repo.commit("first")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(temp_git_repo.root.parent))
+    summary = tmp_path / "s.md"
+    main(["audit", str(temp_git_repo.root), "--no-self", "--private-config", "none", "--fail-on", "none",
+          "--summary", str(summary)])
+    text = summary.read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if "192.168.56." in line]
+    assert len(rows) == 1 and "×6" in rows[0] and "more places" in rows[0]
+    assert "/home/marjorie" in text  # other kinds keep their own row

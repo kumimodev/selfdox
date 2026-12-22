@@ -60,7 +60,7 @@ def annotations(repos: Sequence[RepoExposure], base: Path) -> str:
         for group in group_findings(repo.result.findings):
             f = _moved(group[0], prefix)
             level = {"error": "error", "warning": "warning"}.get(f.severity, "notice")
-            hint = fix_hint(f.rule_id, bool(f.metadata.get("embedded")))
+            hint = _hint(f)
             more = f" (+{len(group) - 1} more)" if len(group) > 1 else ""
             msg = _escape_gha(f"{f.message}{more}" + (f"\n\nHow to fix: {hint}" if hint else ""))
             title = _escape_gha(f"selfdox: {f.rule_id}")
@@ -97,15 +97,43 @@ def _seconds(ms: float) -> str:
 
 
 def _table(groups: list[list[Finding]], limit: int) -> list[str]:
+    """One row per problem, but one row per kind once a kind repeats: 22 addresses should not bury one key."""
     rows = ["| | Found | Where | How to fix |", "|:-:|---|---|---|"]
-    for group in groups[:limit]:
-        f = group[0]
-        more = f" <sub>+{len(group) - 1} more</sub>" if len(group) > 1 else ""
-        hint = fix_hint(f.rule_id, bool(f.metadata.get("embedded"))) or "Remove or replace it."
-        rows.append(f"| {_DOT.get(f.severity, '')} | {_md(f.message)}{more} | {_code(location(f))} | {_md(hint)} |")
-    if len(groups) > limit:
-        rows.append(f"| | … and {len(groups) - limit} more | | Run `selfdox` on your computer to see them all |")
+    by_rule: dict[tuple[str, str], list[list[Finding]]] = {}
+    for group in groups:
+        by_rule.setdefault((group[0].severity, group[0].rule_id), []).append(group)
+    entries: list[list[list[Finding]]] = []
+    for kind in by_rule.values():
+        entries += [kind] if len(kind) >= _COLLAPSE else [[g] for g in kind]
+    for entry in entries[:limit]:
+        f = entry[0][0]
+        hint = _hint(f)
+        if len(entry) == 1:
+            group = entry[0]
+            more = f" <sub>+{len(group) - 1} more</sub>" if len(group) > 1 else ""
+            rows.append(f"| {_DOT.get(f.severity, '')} | {_md(f.message)}{more} | {_code(location(f))} | {_md(hint)} |")
+            continue
+        label = f.message.split(": ", 1)[0]
+        values = [g[0].message.split(": ", 1)[-1].split(" (", 1)[0] for g in entry]
+        shown = ", ".join(values[:3]) + (", …" if len(values) > 3 else "")
+        places = sum(len(g) for g in entry)
+        rows.append(f"| {_DOT.get(f.severity, '')} | {_md(label)} ×{len(entry)}: {_md(shown)} | "
+                    f"{_code(location(f))} and {places - 1} more places | {_md(hint)} |")
+    if len(entries) > limit:
+        rows.append(f"| | … and {len(entries) - limit} more | | Run `selfdox` on your computer to see them all |")
     return rows
+
+
+def _hint(f: Finding) -> str:
+    hint = fix_hint(f.rule_id, bool(f.metadata.get("embedded")))
+    if hint:
+        return hint
+    if f.checker in ("gitleaks", "trufflehog", "secrets"):
+        return "If it is a real key, revoke it first (it may already be copied), then load it from an environment variable"
+    return "Remove it, or replace it with a placeholder"
+
+
+_COLLAPSE = 4  # this many different values of one kind become a single row
 
 
 def summary(repos: Sequence[RepoExposure], *, dossier: bool = False, shallow: bool = False) -> str:
