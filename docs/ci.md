@@ -11,7 +11,7 @@ jobs:
   selfdox:
     runs-on: ubuntu-latest   # macOS and Windows runners work too
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # give it every old commit
       - uses: kumimodev/selfdox@v3.0.0
 ```
@@ -60,7 +60,7 @@ jobs:
   selfdox:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: kumimodev/selfdox@v3.0.0
         with: { comment: true }
@@ -76,7 +76,7 @@ permissions:
   contents: read
   security-events: write
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
     with: { fetch-depth: 0 }
   - uses: kumimodev/selfdox@v3.0.0
     with: { upload-sarif: true }

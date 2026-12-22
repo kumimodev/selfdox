@@ -25,6 +25,10 @@ def test_action_and_hook_definitions() -> None:
     for script in scripts:
         assert "${{" not in script, "inputs must go through env, or they can inject shell commands"
     assert set(action["outputs"]) >= {"grade", "score", "errors", "warnings", "sarif-file"}
+    # Actions used inside ours run in every user's workflow: pinned to a full commit, so they cannot change under them.
+    for step in action["runs"]["steps"]:
+        if "uses" in step:
+            assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
     (hook,) = _yaml(".pre-commit-hooks.yaml")
     args = build_parser().parse_args(hook["entry"].split()[1:])
     assert (args.command, args.hook_type) == ("hook", "pre-commit")

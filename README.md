@@ -232,7 +232,7 @@ repos:
 
 ```yaml
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
     with: { fetch-depth: 0 }   # full history
   - uses: kumimodev/selfdox@v3.0.0
 ```
