@@ -1,0 +1,12 @@
+# selfdox's own tests, docs and rule definitions contain invented leaks on purpose.
+general:
+  exclude_globs:
+    - "tests/**"
+    - "docs/**"
+    - "README.md"
+    - "custom-rules.example.yaml"
+    - "custom-rules.yaml"          # removed in v3, still in history
+    - "scripts/demo.py"
+    - "scripts/build_site.py"      # writes the same invented example files for the web demo
+    - "src/selfdox/config.py"
+    - "src/selfdox/rules_engine.py"

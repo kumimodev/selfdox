@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'">
+<title>selfdox: see what your files reveal about you</title>
+<meta name="description" content="Drop in a photo, a document or a project folder and see what it reveals about you. Nothing is uploaded.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<nav><b>selfdox</b><a href="https://github.com/kumimodev/selfdox">GitHub</a></nav>
+<main>
+  <h1>Dox yourself before someone else does.</h1>
+  <p class="lead">Drop in a photo, a document or a whole project folder, and see what it tells a stranger about you.</p>
+
+  <div id="drop">
+    <p><strong>Drop files or a folder here</strong></p>
+    <div class="row">
+      <button id="pick-files">Choose files</button>
+      <button id="pick-folder">Choose a folder</button>
+      <button id="sample" class="plain">Try an example</button>
+    </div>
+    <input id="files" type="file" multiple hidden>
+    <input id="folder" type="file" webkitdirectory hidden>
+  </div>
+  <p id="status" role="status">Your files stay on this device. This page is not allowed to connect to any other website.</p>
+
+  <section id="results" hidden aria-live="polite">
+    <div id="dossier" hidden><p class="stamp">Dossier</p><h2>What a stranger could write about you</h2><dl id="dossier-lines"></dl>
+      <p class="caption">Built only from the files above, on this device.</p></div>
+    <div id="linked" hidden><h2>These folders lead to the same person</h2><ul id="links"></ul></div>
+    <h2 id="summary"></h2>
+    <ul id="list"></ul>
+  </section>
+
+  <section>
+    <h2>The full tool checks much more</h2>
+    <p>Drop two project folders and this page shows what ties them together. The command line tool also reads every old commit, learns your own username, computer and network, checks your whole GitHub account, and cleans up what it finds.</p>
+    <pre><code>uvx --from git+https://github.com/kumimodev/selfdox selfdox audit</code></pre>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="map-dark.svg">
+      <img src="map-light.svg" alt="Map of two projects, one signed with a real name and one anonymous, joined by the same computer username" width="860">
+    </picture>
+    <p class="caption">Two made-up projects with different names and emails. The anonymous one has the author's home folder in one line, and its commits keep landing minutes after hers.</p>
+  </section>
+
+  <section class="cols">
+    <div><h3>Where you are</h3><p>GPS positions in photos, videos and running routes.</p></div>
+    <div><h3>Who you are</h3><p>Author names in documents, ID numbers, phone numbers and home folder names.</p></div>
+    <div><h3>What you own</h3><p>Computer names, private networks, passwords and access keys.</p></div>
+    <div><h3>Where you work</h3><p>Company package servers in lock files, links to work tools, and the company name Office saves in documents.</p></div>
+  </section>
+
+  <footer>Open source under the MIT licence. A clean result does not guarantee that you are anonymous: selfdox does not read the text shown in pictures or recognise faces.</footer>
+</main>
+</body>
+</html>

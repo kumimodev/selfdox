@@ -1,0 +1,22 @@
+# selfdox local state & caches
+.selfdox/
+pguard-report.json
+*.sarif
+
+# Private rule overrides (when using external/local overrides)
+rules.local.yaml
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.venv/
+venv/

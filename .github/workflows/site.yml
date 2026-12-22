@@ -1,0 +1,20 @@
+# Publishes the browser demo to GitHub Pages. Runs only when started by hand.
+name: Site
+on: workflow_dispatch
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -e '.[dev]'
+      - run: python scripts/build_site.py
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: build/site}
+      - uses: actions/deploy-pages@v4

@@ -1,0 +1,19 @@
+# Example private rules. Save as ~/.config/selfdox/private-rules.yaml, or let
+# `selfdox init` write one for you. Every value here is invented.
+brand_separation:
+  brands:
+    brand-alpha:
+      display_name: "Brand Alpha"
+      patterns: ['(?i)\bbrand-alpha\b']
+    brand-beta:
+      display_name: "Brand Beta"
+      patterns: ['(?i)\bbrand-beta\b']
+
+homelab_leaks:
+  cidrs:
+    - {cidr: "192.168.50.0/24", rule_id: yours-network, severity: error, message: "Address on your own network"}
+  hostnames:
+    - {rule_id: yours-hostname, severity: error, pattern: '(?i)\bthunderbox\b', message: "Your machine name"}
+
+git_identity:
+  blocked_patterns: ['(?i)my-old-handle']

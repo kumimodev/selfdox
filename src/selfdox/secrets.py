@@ -1,0 +1,181 @@
+"""Built-in, high-confidence secret detection and redaction.
+
+This is a safety net, not a gitleaks replacement: a scan must never look clean just because no
+external scanner is installed. When gitleaks is on PATH its (much larger) ruleset runs as well and
+duplicate findings are merged.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SecretRule:
+    rule_id: str
+    name: str
+    keywords: tuple[str, ...]  # cheap literal prefilter, lowercase
+    pattern: re.Pattern[str]
+    severity: str = "error"
+    generic: bool = False  # generic rules get entropy checks
+
+
+@dataclass(frozen=True)
+class SecretMatch:
+    rule: SecretRule
+    value: str
+    start: int
+    end: int
+
+
+def _r(rule_id: str, name: str, keywords: str, pattern: str, **kw: object) -> SecretRule:
+    return SecretRule(rule_id, name, tuple(keywords.split()), re.compile(pattern), **kw)  # type: ignore[arg-type]
+
+
+# Group 1, when present, is the secret itself; otherwise the whole match is.
+SECRET_RULES: tuple[SecretRule, ...] = (
+    _r("secret-private-key", "Private key", "private",
+       r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
+    _r("secret-aws-access-key", "AWS access key", "akia asia", r"\b((?:AKIA|ASIA)[A-Z2-7]{16})\b"),
+    _r("secret-github-token", "GitHub token", "ghp_ gho_ ghu_ ghs_ ghr_ github_pat_",
+       r"\b(gh[pousr]_[A-Za-z0-9]{36,251}|github_pat_[A-Za-z0-9_]{60,251})\b"),
+    _r("secret-gitlab-token", "GitLab token", "glpat-", r"\b(glpat-[A-Za-z0-9_-]{20,})"),
+    _r("secret-anthropic-key", "Anthropic API key", "sk-ant-", r"\b(sk-ant-[A-Za-z0-9_-]{32,})"),
+    _r("secret-openai-key", "OpenAI API key", "sk-proj- sk-svcacct- t3blbkfj",
+       r"\b(sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})"),
+    _r("secret-huggingface-token", "Hugging Face token", "hf_", r"\b(hf_[A-Za-z0-9]{34,})\b"),
+    _r("secret-google-api-key", "Google API key", "aiza", r"\b(AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])"),
+    _r("secret-slack-token", "Slack token", "xox xapp-", r"\b((?:xox[abeoprs]|xapp)-[A-Za-z0-9-]{20,})"),
+    _r("secret-slack-webhook", "Slack webhook URL", "hooks.slack.com",
+       r"(https://hooks\.slack\.com/services/T[A-Z0-9]{6,}/B[A-Z0-9]{6,}/[A-Za-z0-9]{20,})"),
+    _r("secret-discord-webhook", "Discord webhook URL", "/api/webhooks/",
+       r"(https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d{17,20}/[A-Za-z0-9_-]{60,})"),
+    _r("secret-discord-bot-token", "Discord bot token", "discord",
+       r"(?<![\w-])([MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38})(?![\w-])"),
+    _r("secret-azure-storage-key", "Azure storage key", "accountkey",  # Eby8vdM0 is the public emulator key
+       r"(?i:AccountKey)\s*=\s*(?!Eby8vdM0)([A-Za-z0-9+/]{86}==)"),
+    _r("secret-azure-sas", "Azure shared access signature", "sig=",
+       r"[?&]s[a-z]{1,2}=[^\s\"'<>]{0,300}?&sig=([A-Za-z0-9%/+]{40,}(?:%3[dD]|=))"),
+    _r("secret-wifi-password", "Wi-Fi password", "psk",
+       r"(?i)(?:^|[\s,{])(?:psk|wpa-psk|wpa_passphrase|wifi[_-]?psk)\s*[=:]\s*(?:\"([^\"\n]{8,63})\"|'([^'\n]{8,63})'|([^\s\"'#;,(){}]{8,63})\s*(?:#.*)?$)"),
+    _r("secret-wifi-password", "Wi-Fi password (in Wi-Fi QR code text)", "wifi:",  # the text a guest Wi-Fi QR code holds
+       r"(?i)(?<![\w-])WIFI:(?:[TSHIR]:(?:[^;\\\n]|\\.)*;)*?P:((?:[^;\\\n]|\\.){8,63});"),
+    _r("secret-telegram-bot-token", "Telegram bot token", ":aa", r"(?<![\w/])(\d{8,10}:AA[A-Za-z0-9_-]{33})(?![\w-])"),
+    _r("secret-stripe-key", "Stripe live key", "k_live_", r"\b([sr]k_live_[A-Za-z0-9]{20,})\b"),
+    _r("secret-tailscale-key", "Tailscale key", "tskey-",
+       r"\b(tskey-(?:auth|api|client|scim|webhook)-[A-Za-z0-9]{8,}-[A-Za-z0-9]{20,})\b"),
+    _r("secret-cloudflare-tunnel-token", "Cloudflare tunnel token", "eyjhijoi",
+       r"\b(eyJhIjoi[A-Za-z0-9+/=_-]{100,})"),
+    _r("secret-npm-token", "npm token", "npm_", r"\b(npm_[A-Za-z0-9]{36})\b"),
+    _r("secret-pypi-token", "PyPI token", "pypi-", r"\b(pypi-AgE[A-Za-z0-9_-]{50,})"),
+    _r("secret-sendgrid-key", "SendGrid key", "sg.", r"\b(SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})"),
+    _r("secret-digitalocean-token", "DigitalOcean token", "dop_v1_", r"\b(dop_v1_[a-f0-9]{64})\b"),
+    _r("secret-wireguard-key", "WireGuard private key", "privatekey",
+       r"(?im)^\s*PrivateKey\s*=\s*([A-Za-z0-9+/]{43}=)"),
+    _r("secret-google-oauth-secret", "Google OAuth client secret", "gocspx-",
+       r"\b(GOCSPX-[A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])"),
+    _r("secret-shopify-token", "Shopify token", "shpat_ shpca_ shppa_ shpss_", r"\b(shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32})\b"),
+    _r("secret-groq-key", "Groq API key", "gsk_", r"\b(gsk_[A-Za-z0-9]{52})\b"),
+    _r("secret-xai-key", "xAI API key", "xai-", r"\b(xai-[A-Za-z0-9]{80})\b"),
+    _r("secret-replicate-token", "Replicate token", "r8_", r"\b(r8_[A-Za-z0-9]{37})\b"),
+    _r("secret-linear-key", "Linear API key", "lin_api_", r"\b(lin_api_[A-Za-z0-9]{40})\b"),
+    _r("secret-doppler-token", "Doppler token", "dp.pt. dp.st. dp.sa. dp.ct.",
+       r"\b(dp\.(?:pt|st|sa|ct)\.[A-Za-z0-9]{40,44})\b"),
+    _r("secret-postman-key", "Postman API key", "pmak-", r"\b(PMAK-[a-f0-9]{24}-[a-f0-9]{34})\b"),
+    _r("secret-grafana-token", "Grafana token", "glc_ glsa_",
+       r"\b(glc_[A-Za-z0-9+/]{32,400}={0,2}|glsa_[A-Za-z0-9]{32}_[a-f0-9]{8})(?![A-Za-z0-9+/_])"),
+    _r("secret-mapbox-secret", "Mapbox secret token", "sk.eyj", r"\b(sk\.eyJ[A-Za-z0-9_-]{50,}\.[A-Za-z0-9_-]{20,})"),
+    _r("secret-age-key", "age private key", "age-secret-key-1", r"\b(AGE-SECRET-KEY-1[0-9A-Z]{58})\b"),
+    _r("secret-url-credentials", "Password inside a URL", "://",
+       r"(?<=://)[^\s:/@\"'<>{}$]{1,64}:([^\s/@\"'<>{}$]{6,128})@[A-Za-z0-9.-]+",
+       severity="warning", generic=True),
+    _r("secret-generic-assignment", "Hard-coded credential",
+       "password passwd secret token api_key apikey api-key",
+       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}[\"']?\s*(?::|=|:=|=>)\s*[\"']([^\s\"'<>]{12,200})[\"']",
+       severity="warning", generic=True),
+)
+
+_PLACEHOLDER_RE = re.compile(
+    r"(?i)example|placeholder|changeme|change[-_]?me|your[-_]|dummy|sample|redacted|replace|insert|"
+    r"password|secret|notreal|fake|xxxx|\*{3,}|\.{3,}|0{8,}|1234567"
+)
+
+
+def entropy(text: str) -> float:
+    if not text:
+        return 0.0
+    n = len(text)
+    return -sum((c / n) * math.log2(c / n) for c in (text.count(ch) for ch in set(text)))
+
+
+def _plausible(rule: SecretRule, value: str) -> bool:
+    if rule.rule_id == "secret-private-key":
+        return True
+    if rule.rule_id == "secret-age-key":
+        value = value[len("AGE-SECRET-KEY-1"):]  # the fixed prefix itself contains the word SECRET
+    if _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
+        return False
+    if rule.rule_id == "secret-wifi-password" and re.search(r"[$%{<]|^[0-9a-f]{64}$", value):
+        return False  # a variable, a template, or the hashed form wpa_passphrase writes
+    if not rule.generic:
+        return True
+    has_letter = any(c.isalpha() for c in value)
+    has_digit = any(c.isdigit() for c in value)
+    if not (has_letter and has_digit):
+        return False
+    if rule.rule_id == "secret-url-credentials":
+        return True
+    if value.startswith("$") or re.search(r"\$[{(]|\{\{|%\(|\w\(|\{\w*\}", value):
+        return False  # template, variable or function call
+    # Dotted identifiers, URLs, paths and plain slugs are config references, not credentials.
+    if re.match(r"(?i)^(?:https?:|/|\./|[a-z_]+\.[a-z_.]+$|[a-z]+(?:[-_][a-z0-9]+)+$)", value):
+        return False
+    return entropy(value) >= 3.5
+
+
+def find_secrets(line: str, rules: Sequence[SecretRule] = SECRET_RULES) -> Iterator[SecretMatch]:
+    """Yield plausible secrets in one line. Specific rules win over generic ones on overlap."""
+    low = line.lower()
+    taken: list[tuple[int, int]] = []
+    for rule in rules:
+        if not any(k in low for k in rule.keywords):
+            continue
+        for m in rule.pattern.finditer(line):
+            idx = next((i for i in range(1, m.re.groups + 1) if m.group(i) is not None), 0)
+            start, end = m.span(idx)
+            if any(start < e and s < end for s, e in taken) or not _plausible(rule, m.group(idx)):
+                continue
+            taken.append((start, end))
+            yield SecretMatch(rule, m.group(idx), start, end)
+
+
+def rules_present(text: str) -> tuple[SecretRule, ...]:
+    """Rules that match somewhere in a file, so most files skip the per-line pass entirely."""
+    low = text.lower()
+    return tuple(
+        r for r in SECRET_RULES if any(k in low for k in r.keywords) and r.pattern.search(text)
+    )
+
+
+def fingerprint(value: str) -> str:
+    """Stable non-reversible id so reports can correlate a secret without printing it."""
+    return hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def mask(value: str) -> str:
+    if value.startswith("-----BEGIN"):
+        return value
+    keep = 4 if len(value) >= 16 else 0
+    return value[:keep] + "*" * 8
+
+
+def redact(text: str) -> str:
+    """Mask every secret in a snippet. Applied to all output, whatever rule produced it."""
+    spans = [(m.start, m.end, m.value) for m in find_secrets(text)]
+    for start, end, value in sorted(spans, reverse=True):
+        text = text[:start] + mask(value) + text[end:]
+    return text

@@ -1,0 +1,104 @@
+# Changelog
+
+## 3.0.0
+
+PortfolioGuard is now **selfdox**.
+
+### New
+- `selfdox audit`: files, full history and commit identities with a privacy grade, as text, HTML or JSON.
+- Audit several repositories to see what links them to the same person.
+- Behavioural fingerprints: commits made minutes apart (compared with chance), identical files and pictures, the same sentences, and the same writing habits link projects that share no name, email or key.
+- `selfdox apart`: keep projects apart. Commits are checked for the same identity, commits minutes apart, and shared sentences or files.
+- The web demo writes the dossier too, from the files dropped on it.
+- The dossier: what a stranger could write about you, in plain sentences with sources, in the terminal, HTML and JSON.
+- Detects your own username, computer name and networks automatically, and always blocks those.
+- `selfdox init` saves your tailnet, machines and SSH hosts to a private rules file.
+- Finds GPS positions in photos and author names in PDF and Office files.
+- Finds secrets without any other tool installed, and masks them in all output.
+- Scans the whole git history without any other tool installed.
+- `selfdox audit --github` checks your own GitHub account: public repositories, gists and profile.
+- The HTML report draws a map of what connects your repositories, with a button to hide the details.
+- `selfdox fix` replaces leaks with placeholders and removes hidden data from photos and Office files.
+- A web page that checks files inside your browser (`site/`).
+- Finds ID numbers, phone numbers, bank details, MAC addresses, shell histories, AI chat logs, locations in videos and
+  routes, and home folders inside compiled programs and source maps.
+- `selfdox init` also learns your saved Wi-Fi networks and blocks them.
+- The copyright name in a LICENSE file, and the author in package.json, pyproject.toml, Cargo.toml or CITATION.cff, links an anonymous project to the same name on commits elsewhere.
+- Browser profile files, browser recordings (.har), network captures, Terraform state and Kubernetes login files.
+- One key found by both gitleaks and TruffleHog is counted once.
+- `selfdox apart` warns when you commit to both projects from the same trip abroad, and suggests `TZ=UTC`.
+- Same-trip links: two projects with commits from the same faraway time zone on the same days, twice or more, are linked.
+- The dossier spots trips: commits made in another time zone for a few days ("Was in time zone UTC+09:00 from 16 to 21 March: probably travelling"). Summer time and UTC are ignored.
+- The dossier names the place where most photos were taken.
+- Files with Chinese, accented or other non-English names are now read by the habit and language checks, and labelled correctly when not committed yet.
+- The dossier no longer guesses a daily routine from fewer than 10 days of commits, and generic machine names such as `laptop.local` say nothing about you.
+- The dossier names the languages you write in, from your commit messages, comments and notes (translations are skipped).
+- The dossier reads email domains: a website you own (it matches your name), a university, or a likely employer.
+- Code that leaks once it runs: personal data or passwords written to logs (visitors' IP addresses only get a note) (variables only, not plain text), stack traces sent to visitors, debug mode left on, session recording, trackers and public source maps. Warnings only.
+- Personal editor files (Xcode's `xcuserdata` folder named after your Mac login, JetBrains `workspace.xml`, Visual Studio user files) and SSH host lists are flagged; the Xcode folder name goes into the dossier as your computer username.
+- `selfdox apart` blocks a commit that adds a profile link or tracking ID the other project also has (a different Google Analytics property of the same account counts), and warns about a shared website domain.
+- New guide: [How an anonymous project gets linked to you](docs/unmasking.md).
+- README: an animated GIF of the dossier being written (`scripts/demo_gif.py` rebuilds it from real output).
+- More profiles: Steam, Ko-fi, Patreon, Buy Me a Coffee and GitHub Sponsors pages (shop items, join pages and placeholders are not profiles).
+- Every new kind of finding comes with a plain "what to do" line in the terminal, HTML and JSON reports.
+- Places in settings: precise coordinates typed into a settings file (Home Assistant's `latitude`/`longitude`, a weather app's `LAT`/`LON`) are a dossier line ("usually where the person lives") and a link; a warning for smart-home settings. Documentation defaults, Leaflet and Google Maps tutorial values, data files and tests are skipped.
+- The text inside a Wi-Fi QR code (`WIFI:S:…;P:…;;`, as printed on guest Wi-Fi cards and in home-automation dashboards) is checked for a real password, and its network name counts as a Wi-Fi network (names such as Guest are ignored).
+- Donation wallets: a Bitcoin (checksum verified, legacy and bc1), Ethereum or Monero address next to words like donate, tip or BTC, or in `FUNDING.yml`, is a note, a dossier line and a strong link; `apart` blocks posting the other project's wallet. On 50 zero-star repos (half of them crypto projects) every hit was a real donation address; contract lists and data files stay quiet.
+- Chat bots: a Discord or Telegram user ID set as the bot's owner or admin is a note, a dossier line and a strong link (Discord IDs must carry a believable creation date; short Telegram IDs count only in Telegram bot code; @mentions are left alone, they are usually the bot itself). `t.me/` profiles are read too; bots and Telegram's own accounts such as BotFather are not. On 50 zero-star bot repos: 0 owner IDs after these rules (4 repos had mention-only hits before).
+- Gravatar picture addresses are hashes of an email address: selfdox hashes the addresses it knows and names the match in the dossier.
+- Your website: a `CNAME` file or the site address in a Hugo, Jekyll, Astro, Docusaurus or MkDocs config is a note and a dossier line ("Runs the website …"). It links to a project that uses an email address at the same domain; two addresses at one employer do not link.
+- Tracking and ad IDs (Google Analytics including the account behind a `UA-` ID, Tag Manager, AdSense, Facebook Pixel, Amazon Associates) are notes, dossier lines and strong links: the same ID on two sites is how anonymous sites are traced to their owner. Google's own test IDs and placeholders are skipped; on the benchmark the only hit is one book site's real analytics ID.
+- Time zone settings in config files (`TZ=Asia/Singapore`, `timezone: Europe/Berlin`) name a city: the dossier says "probably lives in or near …" when one zone clearly wins. Test files are skipped (one app's test data had 12 zones). On the benchmark the homelab repos show their owners' real home zones.
+- Public profiles in your files (LinkedIn, ORCID with its check digit, Keybase, Mastodon, X, Bluesky, YouTube), and the accounts a project names as its own (`go.mod`, `package.json` and other manifests, a one-person `CODEOWNERS`, `FUNDING.yml`): a project moved to an anonymous account often still points to the old one. They are notes, dossier lines ("Has public profiles at …") and strong links between projects that share one.
+- PGP public key blocks are read: the owner's name and email inside, and the key IDs of the key and its subkeys (checked against gpg). A key published in one project links to commits it signed in another.
+- Keys that signed your commits are read from the raw commits (no gpg, no network): the SSH key inside an SSH signature, the PGP key ID of a GPG signature (1,200 of 1,200 sampled signatures match what gpg reports; GitHub's own website key is ignored). Only your own commits count. One signing key in two projects is a strong link; `audit --github` adds your account's signing keys and GPG keys. `selfdox apart` blocks a commit that would be signed with the key the other project's commits carry. 16,000 commits in 0.3 s.
+- SSH public keys are recognised (only real ones: the key must decode to its own type). GitHub lists every account's public keys, so a key can lead to your account; its `user@machine` label names your login and computer. The same key in two projects is a strong link, the dossier names it, and `selfdox apart` blocks a commit that adds the other project's key. `fix --all` replaces the `user@machine` label with `user@host` and keeps the key. `audit --github` reads the public keys of your own account, so a repository holding one of them is shown as linked to your profile. On 14 popular repos: warnings only for one homelab's real labelled key; test and example keys are notes.
+- File names give you away: the dossier says which phone, computer and chat apps you use (`PXL_…` is a Google Pixel, `WhatsApp Image … at …`, a Mac, Windows or Linux screenshot) and which language your computer is set to (`Bildschirmfoto`, `スクリーンショット`, 22 languages), also in the browser demo. Measured on public file names: Pixel 92%, WhatsApp 96%, Linux screenshots 99%, localised screenshot words 100%; 0 false claims in 25,739 file names of famous projects. These are hints, never links on their own.
+- More files that should stay home, by name: saved logins of git, Docker, FileZilla, WinSCP, rclone, s3cmd, VS Code SFTP and Google API quickstarts (`token.pickle`), GnuPG secret keyrings, Ansible vault passwords, memory dumps, database dumps and SQLite databases (0 false alarms in 25,739 file names of famous projects).
+- Options may come before the path: `selfdox --no-history` and `selfdox --json photo.jpg` work. Checking files takes `--json`.
+- `fix --all` removes a home folder or name found in the words saved inside a picture or PDF (it used to skip them silently while saying they could be changed); for old commits such files are listed for removal, never edited in place. The preview names `--all` when it was used.
+- `fix` cleans PDFs: author, title, subject and keywords (and the XMP copy) are blanked byte for byte, so the file still opens everywhere (360 real-world PDFs checked: all open with the same pages).
+- `fix` on a file type it cannot clean now says to use exiftool, not that the file looks damaged.
+- Words saved inside pictures and PDFs (PNG text such as an editor's export path, JPEG comments, a PDF title that is the original's full path) are checked like any other text, now and in old commits; `fix` already removes them.
+- Word, Excel and PowerPoint files are read for the company Office was registered to (computer makers' defaults are skipped); `fix` already removes it.
+- `selfdox apart` warns when a commit adds a company package server or work link that the other project also has.
+- Links that only work inside a company (Slack messages, Jira tickets, SharePoint files, company Zoom rooms, ServiceNow, Linear) are found in files and commit messages, and the dossier says where you probably work.
+- Leaks in old commits say when they were made and whether a remote already has them ("pushed, 14 Mar 2025" or "not pushed yet: only on this computer"), and the dossier says how long some of it has been public.
+- Pasted shell prompts (`alice@alices-mbp:~/code$`) are found in files and commit messages: they show a login name and a computer name. `fix` replaces them with `user@host`.
+- Commit identities are read on every branch, not just the current one, and from annotated release tags (the tagger's own name and email).
+- 11 more key formats without any other tool: Google OAuth client secrets, Shopify, Groq, xAI, Replicate, Linear, Doppler, Postman, Grafana, Mapbox secret tokens and age private keys (37 kinds in all).
+- Commit messages are read for leaks too: pasted error output often shows a home folder or machine name. The push check reads them, and `fix --history` cleans them with `--replace-message`. `install-hook` adds a commit-msg check, so a message that names your machine is stopped before the commit is made.
+- Your keys on their way out: passwords built into Docker images, key files copied into them, secrets printed in disguise in public build logs, and workflows that run strangers' pull requests with your secrets.
+- Lock files and `.npmrc` are read for a company's private package server, which names your employer; the dossier says so, and two projects using the same one get a hint (colleagues share it too).
+- Fewer false alarms found by auditing real repositories: one finding per leak; block lists, `<placeholders>`, keys named as fake, Firebase web keys, hand-made map files and default subnets no longer block; gitleaks and TruffleHog respect `selfdox:ignore`.
+- Files not committed yet are labelled, with a one-line way to keep them out of git. Backup copies (`.bak`, `.orig`, `~`) are flagged.
+- The HTML report ends its summary with what to do next.
+- `selfdox photo.jpg` checks single files, and `selfdox fix photo.jpg --write` cleans them.
+- Personal email addresses written in files.
+- GPS in photos inside Word, Excel, PowerPoint and PDF files, and `fix` cleans them.
+- The audit warns when your next commit would publish a personal email.
+- Wi-Fi network names and passwords, camera serial numbers, and a clock of when you commit.
+- `audit --github` also finds your email in commits to other people's projects.
+- `selfdox fix --history` plans a cleanup of old commits for git-filter-repo.
+- `install-hook --global` checks every repository on the computer, and `audit --badge` writes a grade badge.
+- Photos and risky files in old commits are checked too, not only text.
+- `selfdox package dist/*` checks packages before you publish them, inside every archive.
+- Next steps after each audit, typo suggestions, and `selfdox FOLDER` audits that folder.
+- Large projects are scanned on every processor core.
+- GitHub Action and pre-commit hook.
+- `scan --changed-only`, `allowlist.yaml`, `scan --profile`, and optional TruffleHog archive and history scans.
+
+### Fixed
+- Installed git hooks no longer fail on every commit when PortfolioGuard was installed as a package.
+- Commit checks read the staged content instead of the file on disk.
+- Push checks cover every new commit instead of only the last one.
+- Home folder paths are found for any username.
+- gitleaks results from ignored folders such as `.venv` are left out.
+
+### Changed
+- Private addresses and personal emails are warnings. AI co-author lines are informational.
+- ruff, semgrep, biome and TruffleHog key verification are off unless you enable them.
+- `.portfolioguard.yaml` is now `.selfdox.yaml`, `PORTFOLIOGUARD_*` variables are now `SELFDOX_*`, and
+  `portfolioguard:ignore` is now `selfdox:ignore`. The old private rules file in `~/.config` is still read.
+- The cache moved from `.portfolioguard/` to inside `.git`.
+- `install-hook` installs both the commit and the push check.

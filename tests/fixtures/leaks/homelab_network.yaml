@@ -1,0 +1,9 @@
+# Positive leak fixture: homelab IPs, Tailscale CGNAT/MagicDNS, hostnames
+lan_gateway: "192.168.50.10"
+rfc1918_ten: "10.42.0.5"
+rfc1918_172: "172.20.1.9"
+tailscale_ipv4: "100.101.202.30"
+tailscale_ipv6: "fd7a:115c:a1e0::1"
+tailnet_host: "node01.tail12345.ts.net"
+worker_box: "node-a"
+queue_url: "http://node-a:8080/jobs"

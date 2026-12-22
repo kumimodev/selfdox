@@ -1,0 +1,34 @@
+name: selfdox
+description: Find personal details, home network leaks and secrets before strangers do
+author: Weng Hong Choo
+branding: {icon: eye-off, color: purple}
+inputs:
+  path:
+    description: Folder to check
+    default: "."
+  fail-on:
+    description: Lowest severity that fails the job (error, warning or none)
+    default: error
+  history:
+    description: Also check every old commit (needs fetch-depth 0)
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Check
+      shell: bash
+      env:
+        PG_PATH: ${{ inputs.path }}
+        PG_FAIL_ON: ${{ inputs.fail-on }}
+        PG_HISTORY: ${{ inputs.history }}
+      run: |
+        python3 -m venv "$RUNNER_TEMP/selfdox"
+        "$RUNNER_TEMP/selfdox/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
+        pg="$RUNNER_TEMP/selfdox/bin/selfdox"
+        report="$RUNNER_TEMP/selfdox.json"
+        args=(scan "$PG_PATH" --full --no-self --read-only --fail-on none --report-format json --output "$report" --quiet)
+        [ "$PG_HISTORY" = "true" ] && args+=(--history)
+        "$pg" "${args[@]}"
+        "$pg" report --input "$report" --format github-annotations
+        "$pg" report --input "$report" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        "$pg" gate --input "$report" --fail-on "$PG_FAIL_ON"

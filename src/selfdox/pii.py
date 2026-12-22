@@ -1,0 +1,212 @@
+"""Personal data in text: national IDs, bank details, phone numbers and hardware addresses.
+
+IDs are only reported when their checksum is valid, and ambiguous formats also need a telling word on
+the same line. Without that, every build number would be an identity card.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+_MOCK = re.compile(r"(?i)example|dummy|fake|sample|placeholder|test|\be\.?g\.|help_?text|\bvd ?:|\bz\.? ?b\.|\bp\.? ?ex")
+# One cheap pass decides whether a file can hold any of these at all: seven digits in a row, give or take spacing.
+_NUMBER_HINT = re.compile(r"\d(?:[ .()-]{0,2}\d){6}")
+_WIFI_HINT = re.compile(r"(?i)ssid|wifi:")
+_MAC_HINT = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
+
+
+@dataclass(frozen=True)
+class PiiRule:
+    rule_id: str
+    name: str
+    severity: str
+    pattern: re.Pattern[str]
+    valid: Callable[[str], bool]
+    context: re.Pattern[str] | None = None  # must match on the same line
+
+
+@dataclass(frozen=True)
+class PiiMatch:
+    rule: PiiRule
+    value: str
+    start: int
+
+
+def _digits(value: str) -> str:
+    return re.sub(r"\D", "", value)
+
+
+def valid_nric(value: str) -> bool:
+    """Singapore NRIC/FIN check letter."""
+    prefix, digits, check = value[0], value[1:8], value[8]
+    offset = {"T": 4, "G": 4, "M": 3}.get(prefix, 0)
+    letters = {"S": "JZIHGFEDCBA", "T": "JZIHGFEDCBA", "M": "XWUTRQPNJLK"}.get(prefix, "XWUTRQPNMLK")
+    total = sum(int(d) * w for d, w in zip(digits, (2, 7, 6, 5, 4, 3, 2), strict=True)) + offset
+    return digits not in ("1234567", "0000000") and letters[total % 11] == check
+
+
+def _valid_date(year: int, month: int, day: int) -> bool:
+    try:
+        dt.date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def valid_mykad(value: str) -> bool:
+    """Malaysian MyKad: a real birth date and an assigned place-of-birth code."""
+    d = _digits(value)
+    unassigned = {0, 17, 18, 19, 20, 69, 70, 73, 80, 81, 94, 95, 96, 97}
+    return len(d) == 12 and _valid_date(2000 + int(d[:2]), int(d[2:4]), int(d[4:6])) and int(d[6:8]) not in unassigned
+
+
+def valid_china_id(value: str) -> bool:
+    """Chinese resident ID: birth date plus ISO 7064 check character."""
+    if not _valid_date(int(value[6:10]), int(value[10:12]), int(value[12:14])) or not 1900 <= int(value[6:10]) <= 2100:
+        return False
+    total = sum(int(c) * pow(2, 17 - i, 11) for i, c in enumerate(value[:17]))
+    return "10X98765432"[total % 11] == value[17].upper()
+
+
+def valid_taiwan_id(value: str) -> bool:
+    code = "ABCDEFGHJKLMNPQRSTUVXYWZIO".index(value[0]) + 10
+    digits = [code // 10, code % 10, *map(int, value[1:])]
+    return value[1:] != "123456789" and sum(d * w for d, w in zip(digits, (1, 9, 8, 7, 6, 5, 4, 3, 2, 1, 1), strict=True)) % 10 == 0
+
+
+def valid_ssn(value: str) -> bool:
+    area, group, serial = value.split("-")
+    return area not in ("000", "666") and area < "900" and group != "00" and serial != "0000" and value not in (
+        "123-45-6789", "078-05-1120")
+
+
+def valid_iban(value: str) -> bool:
+    text = value.replace(" ", "")
+    lengths = {"GB": 22, "DE": 22, "FR": 27, "NL": 18, "ES": 24, "IT": 27, "BE": 16, "CH": 21, "AT": 20, "PL": 28,
+               "PT": 25, "IE": 22, "SE": 24, "NO": 15, "DK": 18, "FI": 18}
+    if lengths.get(text[:2]) != len(text) or text in ("GB82WEST12345698765432", "DE89370400440532013000"):
+        return False
+    return int("".join(str(int(c, 36)) for c in text[4:] + text[:4])) % 97 == 1
+
+
+def valid_card(value: str) -> bool:
+    d = _digits(value)
+    if len(set(d)) < 5 or d.startswith(("424242", "411111", "400000", "555555", "123456")):
+        return False
+    total = sum(int(c) if i % 2 == 0 else sum(divmod(int(c) * 2, 10)) for i, c in enumerate(reversed(d)))
+    return total % 10 == 0
+
+
+def valid_phone(value: str) -> bool:
+    d = _digits(value)
+    return 9 <= len(d) <= 15 and len(set(d)) > 3 and not d.startswith("1555") and "0000" not in d and "23456" not in d
+
+
+def valid_mac(value: str) -> bool:
+    octets = [int(o, 16) for o in re.split("[:-]", value)]
+    if octets[0] & 1 or octets[0] & 2 or len(set(octets)) < 5:  # multicast, software-made, or a pattern
+        return False
+    return value.lower().replace("-", ":")[:8] not in ("00:11:22", "12:34:56", "aa:bb:cc", "00:00:00", "00:15:5d", "08:00:27")
+
+
+_SSID_PLACEHOLDER = re.compile(r"(?i)^(?:my|your|the|home)?[ _-]?(?:ssid|wifi|wi-fi|network|net|wlan)(?:[ _-]?name)?$|example|placeholder|changeme|test|\$|\{|<"
+                               r"|^(?:guests?|visitors?|public|free[ _-]?wi-?fi)(?:[ _-]?(?:wifi|wi-fi|network|net|5g))?$")
+
+
+def valid_ssid(value: str) -> bool:
+    name = _ssid_value(value).split("#")[0].strip()
+    return 2 <= len(name) <= 32 and not _SSID_PLACEHOLDER.search(name) and not name.isdigit()
+
+
+def _ssid_value(match: str) -> str:
+    if match[:5].upper() == "WIFI:":  # the text inside a Wi-Fi QR code: WIFI:T:WPA;S:<name>;P:…;;
+        return match.rpartition("S:")[2].replace("\\;", ";")
+    value = re.split(r"[=:]", match, maxsplit=1)[1].strip()
+    return value[1:-1] if value[:1] in "\"'" else value.split("#")[0].strip()
+
+
+def _rule(rule_id: str, name: str, severity: str, pattern: str, valid: Callable[[str], bool], context: str = "") -> PiiRule:
+    return PiiRule(rule_id, name, severity, re.compile(pattern), valid, re.compile(context) if context else None)
+
+
+PII_RULES: tuple[PiiRule, ...] = (
+    _rule("personal-id-singapore", "Singapore NRIC/FIN", "error",
+          r"(?<![A-Za-z0-9])[STFGM]\d{7}[A-Z](?![A-Za-z0-9])", valid_nric),
+    _rule("personal-id-malaysia", "Malaysian MyKad", "error",
+          r"(?<![A-Za-z0-9-])\d{6}-\d{2}-\d{4}(?![A-Za-z0-9-])", valid_mykad),
+    _rule("personal-id-malaysia", "Malaysian MyKad", "error",
+          r"(?<![A-Za-z0-9-])\d{12}(?![A-Za-z0-9-])", valid_mykad, r"(?i)\b(?:mykad|nric|ic\s*no|malaysian? ic)\b"),
+    _rule("personal-id-china", "Chinese resident ID", "error",
+          r"(?<![A-Za-z0-9.])[1-9]\d{16}[\dXx](?![A-Za-z0-9])", valid_china_id),
+    _rule("personal-id-taiwan", "Taiwanese ID", "error", r"(?<![A-Za-z0-9])[A-Z][1289]\d{8}(?![A-Za-z0-9])",
+          valid_taiwan_id, r"(?i)身分證|身份證|national[ _-]?id|\bid[ _-]?(?:no|number|card)"),
+    _rule("personal-id-us-ssn", "US Social Security number", "error", r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])",
+          valid_ssn, r"(?i)\bssn\b|social[ _-]security"),
+    _rule("personal-iban", "Bank account (IBAN)", "warning",
+          r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])", valid_iban),
+    _rule("personal-card-number", "Payment card number", "warning",
+          r"(?<![\w.-])(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[ -]?\d{4}[ -]?\d{4}[ -]?\d{3,4}(?![\w.-])", valid_card,
+          r"(?i)\bcard|visa|mastercard|amex|\bpan\b|credit"),
+    _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])(?:\+|00)[1-9]\d{0,2}[ .()-]{0,2}\d(?:[ .()-]{0,2}\d){6,12}(?!\w)",
+          valid_phone, r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcall\b|\bcell\b|\bsms\b|telegram|手機|电话|電話"),
+    _rule("personal-email", "Personal email address", "warning",
+          r"(?i)(?<![\w.+-])[a-z0-9][a-z0-9._+-]{1,63}@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|"
+          r"proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.(?:com|me|ch|de|net|ru|cn)(?![\w.-])",
+          lambda v: not re.match(r"(?i)(?:you|your|user|name|me|example|test|foo|john\.?doe|jane\.?doe|someone|"
+                                 r"first\.?last|username|email|noreply|no-reply|abc|xyz)[._+-]?\d*@", v)),
+    _rule("personal-wifi-name", "Wi-Fi network name (findable on public maps)", "warning",
+          r"(?i)(?<![\w.-])(?:ssid|wifi[_-]?ssid|wlan[_-]?ssid)\s*[=:]\s*(?:\"[^\"\n]{1,32}\"|'[^'\n]{1,32}'|[^\s\"'#;,(){}.]{2,32}\s*(?:#.*)?$)"
+          r"|(?i:(?<![\w-])WIFI:(?:[TPHIR]:(?:[^;\\\n]|\\.)*;)*?S:(?:[^;\\\n]|\\.){1,32}(?=;))",
+          valid_ssid),
+    _rule("personal-mac-address", "Hardware (MAC) address", "warning",
+          r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])", valid_mac,
+          r"(?i)\bmac\b|mac_?addr|bssid|hwaddr|hw_?address|ether\b|wlan|wi-?fi|bluetooth"),
+)
+
+
+def rules_in(text: str) -> tuple[PiiRule, ...]:
+    if "@" in text and _EMAIL_HINT.search(text):
+        base = rules_in_without_email(text)
+        return (*base, *(r for r in PII_RULES if r.rule_id == "personal-email"))
+    return rules_in_without_email(text)
+
+
+_EMAIL_HINT = re.compile(r"(?i)@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.")
+
+
+def rules_in_without_email(text: str) -> tuple[PiiRule, ...]:
+    numbers = _NUMBER_HINT.search(text) is not None
+    wifi = _WIFI_HINT.search(text) is not None
+    if not numbers and not wifi and not _MAC_HINT.search(text):
+        return ()
+    return tuple(r for r in PII_RULES if r.rule_id != "personal-email"
+                 and (numbers or r.rule_id in ("personal-mac-address", "personal-wifi-name"))
+                 and (wifi or r.rule_id != "personal-wifi-name") and r.pattern.search(text) and (r.context is None or r.context.search(text)))
+
+
+def find_pii(line: str, rules: tuple[PiiRule, ...] = PII_RULES) -> Iterator[PiiMatch]:
+    taken: set[int] = set()
+    for rule in rules:
+        if rule.context and not rule.context.search(line):
+            continue
+        for m in rule.pattern.finditer(line):
+            if m.start() not in taken and rule.valid(m.group(0)):
+                taken.add(m.start())
+                value = _ssid_value(m.group(0)) if rule.rule_id == "personal-wifi-name" else m.group(0)
+                yield PiiMatch(rule, value, m.start() + m.group(0).find(value))
+
+
+def mask_pii(value: str, rule_id: str = "") -> str:
+    """Keep the ends so the owner can recognise it; the middle stays private."""
+    if rule_id in ("personal-wifi-name", "personal-email"):
+        return value  # useless masked, and harmless in the owner's own report
+    compact = value.strip()
+    keep = 4 if compact.startswith("+") else 2
+    return compact[:keep] + "•" * 6 + compact[-2:]
+
+
+def is_mock_line(line: str) -> bool:
+    return _MOCK.search(line) is not None

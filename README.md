@@ -1,0 +1,316 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="72" height="72" alt="">
+
+# selfdox
+
+### Dox yourself before someone else does.
+
+See what a stranger can learn about you from your code, photos and commits,<br>
+including the habits that link your anonymous project to your real name. Then fix it.
+
+<img src="docs/badges/license.svg" alt="License: MIT"> <img src="docs/badges/python.svg" alt="Python 3.11+"> <img src="docs/badges/telemetry.svg" alt="Telemetry: none"> <img src="docs/badges/offline.svg" alt="Runs on your computer">
+
+[Try it](#try-it) · [What it finds](#what-it-finds) · [Habits](#even-with-no-shared-detail-your-habits-link-you) ·
+[The dossier](#the-dossier) · [Stay anonymous](#keep-an-anonymous-project-anonymous) · [Docs](#more)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.svg">
+  <img alt="Map of two repositories with different names and emails, joined by the same computer username and by commits made minutes apart" src="docs/map-light.svg" width="100%">
+</picture>
+
+<p align="center"><sub>Two made-up repositories with different names and emails. The "anonymous" blog has the
+author's home folder in one line, and its commits keep landing minutes after hers.</sub></p>
+
+## Why
+
+Removing your name is not enough. People get linked to their anonymous accounts by a home folder in a script, the GPS
+position in a photo, a Wi-Fi name, or simply by committing to both projects within the same few minutes.
+
+| 🔎 **Find** | 🔗 **Link** | 🧹 **Fix** |
+|---|---|---|
+| Secrets, your username, machine names, home network, GPS in photos, ID numbers, and everything in your *old* commits | What ties your projects together: shared details, and habits such as commit timing, copied text and writing quirks | Safe replacements, metadata stripped from photos and documents, a cleanup plan for old commits, and hooks that stop the next leak |
+
+Everything runs on your computer. Nothing is uploaded, and there is no telemetry.
+
+## Try it
+
+```bash
+uvx --from git+https://github.com/kumimodev/selfdox selfdox audit
+```
+
+Or install it with `pipx install git+https://github.com/kumimodev/selfdox` and run `selfdox` inside any repository.
+It needs Python 3.11+ and git. There is nothing to configure: it learns your username, computer name and network by
+itself.
+
+It works on single files too. `selfdox holiday.jpg cv.pdf` shows what they give away, and
+`selfdox fix holiday.jpg --write` removes the hidden location and author details. The picture stays the same.
+
+<p align="center"><img src="docs/demo.gif" width="100%" alt="selfdox audit on two made-up repositories writes what a stranger could say about their owner, ending with: owns both portfolio and secret-blog"></p>
+
+<details>
+<summary><b>See the full terminal output</b></summary>
+
+![Terminal output of selfdox audit on the two made-up repositories](docs/demo.svg)
+</details>
+
+## What it finds
+
+| | Examples |
+|---|---|
+| **You** | Your username in `/home/you/…`, your computer's name, your home network, and pasted shell prompts such as `you@your-laptop:~$`. Detected automatically |
+| **Where you are** | GPS positions in photos (also photos inside Word and PDF files), videos and running routes, Wi-Fi network names (they are on public maps), the time zone in your commits, and the city in a `TZ=Asia/Singapore` setting |
+| **When you sleep** | Your commit times show your daily routine, and their time zone shows when you travelled. The report draws your day as a clock |
+| **Who you are** | The languages you write in, personal emails in commits and files, author names in PDF, Office and photo files, copyright and package authors, camera serial numbers, phone numbers, bank details, ID numbers from Singapore, Malaysia, China, Taiwan and the US, links to your profiles (LinkedIn, ORCID, Mastodon, Bluesky…) and your old account in `go.mod` or `package.json`, a Gravatar picture (a hash of your email), and the phone, chat apps and language your file names give away |
+| **Your keys and IDs** | SSH and PGP public keys and the keys that signed your commits (each can be looked up on GitHub), analytics and ad IDs, donation wallets, chat bot owner IDs, your website |
+| **Your network** | Private IPs, Tailscale hostnames, `.lan` and `.local` machines |
+| **Where you work** | Your company's private package server in a lock file or `.npmrc`, links that only work inside a company (a Slack message, a Jira ticket, a SharePoint file), and the company name Office saves in every document: a side project copied from a work laptop names your employer |
+| **Your traces** | Shell and editor history, Xcode and JetBrains personal files, SSH host lists, AI chat logs, browser profiles and recordings, backup copies, `.DS_Store` files, home folders baked into compiled programs and source maps |
+| **Your secrets** | 37 kinds of key and password, plus everything [gitleaks](https://github.com/gitleaks/gitleaks) knows if it is installed |
+| **Your past** | All of the above in *deleted* files, because old commits stay public, and in commit messages, where pasted error output shows your home folder. Each one says whether it was already pushed, and since when |
+| **Your users** | Code that will leak once it runs: emails and passwords written to logs, stack traces sent to visitors, debug mode left on, Firebase databases and storage buckets open to everyone, folder listings, session recording and trackers. Also your keys built into Docker images or shown in public build logs |
+
+Secrets are always masked in the output, and photo positions are rounded. [The full list](docs/detectors.md).
+
+## Can your projects be linked?
+
+Give it several repositories and it looks for what connects them:
+
+```bash
+selfdox audit ~/code/work-portfolio ~/code/anonymous-blog
+```
+
+It compares emails, names, GitHub account IDs (which survive a username change), computer usernames, machine names,
+tailnets, Wi-Fi networks, camera serial numbers, document, licence and package authors, public profiles, analytics
+and ad IDs (the classic way to trace an anonymous website), and reused secrets.
+
+New to this? [How an anonymous project gets linked to you](docs/unmasking.md) lists every way, with what to do
+about each.
+
+### Your keys give you away
+
+Public keys are made to be shared, so nobody hides them. But a key is one person:
+
+- **SSH keys** pasted into a server config. GitHub publishes every account's keys at `github.com/<name>.keys`, so
+  anyone can look up whose key it is. The `user@machine` label after it names you and your computer.
+- **Signed commits.** An SSH signature carries the whole key, and a GPG signature names its key. selfdox reads them
+  straight from the commits (no gpg, no network) and checks them against what gpg reports.
+- **PGP public keys** in a README carry your name and email, and their key IDs match every commit they signed.
+
+The same goes for everything else that is public on purpose: an **analytics or ad ID** (lookup sites list every
+website with the same Google Analytics or AdSense ID, which is how anonymous sites usually get traced), a **donation
+wallet** (every payment is public), a **chat bot's owner ID**, a **Gravatar picture** (its address is a hash of your
+email, and selfdox tells you which one) and your **website's domain**.
+
+The same key or ID in two projects joins them on the map. `audit --github` adds the keys GitHub shows for your own account,
+and `selfdox apart` stops a commit that would be signed with, or would add, the other project's key, profile, tracking
+ID or wallet.
+
+### Even with no shared detail, your habits link you
+
+This is how anonymous accounts are usually unmasked, and no other tool checks it for you:
+
+| Clue | What selfdox looks for |
+|---|---|
+| ⏱️ **Timing** | Commits to both projects within minutes of each other, again and again. It is compared with what two strangers with the same routine would show, so evening coders are not linked by accident |
+| ✈️ **Trips** | Commits from the same faraway time zone on the same days in both projects. One shared trip is a hint (people meet at conferences); two link the projects |
+| 🖼️ **Copied files** | Identical files and pictures in both projects, even under different names |
+| ✍️ **Your sentences** | The same sentence in both projects: in comments, READMEs or commit messages |
+| 🧬 **Your habits** | Commit message quirks (lower case, full stops, emoji, a favourite word) and code style (tabs, 3-space indents) |
+
+Strong clues join the projects on the map. Weak ones are listed as hints, because on their own they prove little.
+Tested on 17 well-known unrelated repositories: no false links, while two projects that really share an author were
+found.
+
+### The dossier
+
+Every audit ends with what a stranger could write about you, in plain sentences, each with the files it came from:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dossier-dark.png">
+  <img alt="The dossier for the made-up author: her names, emails, her own domain, her employer from a lock file, rough location, time zone, a trip to Japan, sleeping hours, computer username, Tailscale network, and why both projects are hers" src="docs/dossier-light.png" width="100%">
+</picture>
+
+The HTML report (`selfdox audit --html report.html`) has a **Hide details** button that blurs every value, so you
+can share a screenshot without sharing yourself.
+
+### Keep an anonymous project anonymous
+
+Tell selfdox which projects must never be linked:
+
+```bash
+selfdox apart ~/code/portfolio ~/code/anonymous-blog
+selfdox install-hook --global
+```
+
+From then on, every commit in either project is checked against the other. A commit made under the other project's
+name or email, or signed with its key, is stopped. A commit made minutes after one in the other project, from the same trip abroad, or one
+that repeats a sentence or a file from it, gets a warning. The list is saved in your home folder, never in a repository.
+
+## Check your whole GitHub account
+
+```bash
+selfdox audit --github --html report.html
+```
+
+This downloads your own public repositories and gists to a temporary folder, reads every commit, adds what your
+profile shows, finds your email in commits you made to other people's projects, and draws the map. It uses your
+[GitHub CLI](https://cli.github.com) login and only works for your own account.
+
+## Code that will leak once it runs
+
+selfdox also reads what your code will *do* once it runs, and warns (never blocks) about:
+
+```
+Code that will leak details once it runs
+
+▲ Personal data or passwords written to logs: logs are kept for years, copied to other services and read by many people
+    app.py:3
+    │ logger.info(f"login for {user.email}")
+```
+
+Emails and passwords written to logs, stack traces sent to visitors, debug mode left on,
+Firebase databases anyone can write to, public storage buckets, folder listings, session recording and trackers.
+It also spots your own keys on their way out: a password built into a Docker image (anyone who pulls it can read
+it), a secret printed in a public build log in disguise, and workflows that run strangers' pull requests with your
+secrets. It ignores plain text such as `"Password reset email sent"`, and on 94 small web apps every warning it
+gave was real.
+
+It even reads lock files for where your packages come from. A line like
+`"resolved": "https://npm.acme-corp.com/…"` names your employer, and it is the first thing a public side project
+copies from your work laptop.
+
+## Clean it up
+
+```bash
+selfdox fix            # shows every change, writes nothing
+selfdox fix --write    # applies them, after backing up the originals
+```
+
+It replaces home folders, addresses and machine names with placeholders, and removes hidden data from photos and
+Office files without re-compressing them. Keys are never edited: those you have to revoke.
+
+For old commits, `selfdox fix --history ~/cleanup.txt` writes the exact
+[git-filter-repo](https://github.com/newren/git-filter-repo) command and replacements for you to run.
+
+## Stop leaks before they leave
+
+```bash
+selfdox install-hook --global
+```
+
+This checks every commit, its message and every push in every repository on your computer, and keeps any hooks a repository already
+has. The push check reads each new commit, so a leak you added and then deleted is still caught. Use
+`selfdox install-hook` for just one repository.
+
+`selfdox init` teaches it more than the current computer knows: your Tailscale machines, SSH hosts and saved Wi-Fi
+networks. They are saved to a private file in your home folder.
+
+<details>
+<summary><b>pre-commit framework</b></summary>
+
+```yaml
+repos:
+  - repo: https://github.com/kumimodev/selfdox
+    rev: v3.0.0
+    hooks:
+      - id: selfdox
+```
+</details>
+
+<details>
+<summary><b>GitHub Actions</b></summary>
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+    with: { fetch-depth: 0 }   # full history
+  - uses: kumimodev/selfdox@v3.0.0
+```
+</details>
+
+<details>
+<summary><b>Before you publish a package</b></summary>
+
+```bash
+selfdox package dist/*
+```
+
+Checks wheels, tarballs and zips as they are, including what your repository never contained: build paths in source
+maps and compiled files, a stray `.env`, or a photo with its GPS position.
+</details>
+
+## It blocks what is certain and warns about the rest
+
+A private IP in a tutorial is not a leak. *Your* private IP is. So selfdox only blocks for what is certainly a
+problem: your own details, real secrets, photo locations and Tailscale hostnames. Everything else is a warning, and
+block lists, `<placeholders>` and keys named as fake are recognised as such.
+
+Measured on 14 well-known repositories, including Flask, FastAPI, Immich, popular dotfiles and homelab setups, with
+gitleaks installed: **the only blocking results were 3 private keys**, committed on purpose as examples. See the
+[benchmark](docs/benchmark.md), and run it yourself.
+
+| Speed | |
+|---|---|
+| Commit check | about 0.3 s, most of it Python starting up |
+| Flask's full history, 5,566 commits | 6 s |
+| A 549-file package | 4 s |
+
+To silence a line you have checked, add `selfdox:ignore` to it. See [configuration](docs/configuration.md) for
+allowlists and your own rules.
+
+## How it fits with other tools
+
+| | gitleaks | TruffleHog | selfdox |
+|---|:-:|:-:|:-:|
+| Keys and passwords | ✔ 150+ kinds | ✔ 800+ kinds, can test if live | ✔ 37 kinds, and runs gitleaks if installed |
+| Your username, computer and home network | | | ✔ found automatically |
+| GPS in photos, videos and routes | | | ✔ |
+| ID numbers, phone numbers, Wi-Fi names | | | ✔ |
+| Where you work: company package servers, work links, the company in Office files | | | ✔ |
+| Pasted shell prompts, words saved inside pictures | | | ✔ |
+| Which phone, computer, chat apps and language your file names give away | | | ✔ |
+| SSH public keys and commit-signing keys that lead to your GitHub account | | | ✔ |
+| Says whether an old leak was already pushed | | | ✔ |
+| Links between your projects | | | ✔ |
+| Links through habits: timing, copied text and pictures, writing quirks | | | ✔ |
+| Writes the dossier a stranger could write about you | | | ✔ |
+| Warns before a commit links your anonymous project to you | | | ✔ |
+| Cleans files for you | | | ✔ |
+
+Use gitleaks or TruffleHog for the widest secret coverage. selfdox runs gitleaks for you when it is installed, and
+adds what secret scanners do not look for.
+
+## Questions
+
+**Does anything leave my computer?** No. The network is used only when you ask: to download your own repositories
+with `audit --github`, or to test found keys with TruffleHog.
+
+**Can I use it on someone else?** The account check only works for the GitHub account you are signed in to.
+Everything else reads files you already have. It is for checking yourself.
+
+**It flagged something that is fine.** Add `selfdox:ignore` to the line. If it should not have been flagged at all,
+please [open an issue](https://github.com/kumimodev/selfdox/issues/new?template=false-alarm.yml): false alarms are
+bugs.
+
+**Which systems does it run on?** Anywhere with Python 3.11+ and git. It is tested on Linux. macOS and Windows support
+is new, so please report problems.
+
+**Is a clean result a guarantee?** No. It does not read text inside pictures, recognise faces or analyse writing style
+in depth, and it cannot take back what was already copied. It finds the common, avoidable leaks.
+
+## More
+
+[Commands](docs/usage.md) · [How projects get linked](docs/unmasking.md) · [Everything it finds](docs/detectors.md) · [Configuration](docs/configuration.md) ·
+[CI](docs/ci.md) · [How it works](docs/architecture.md) · [Benchmark](docs/benchmark.md) ·
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+
+<div align="center">
+
+If selfdox found something you did not know you were leaking, a ⭐ helps the next person find it.
+
+MIT licensed
+
+</div>

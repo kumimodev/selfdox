@@ -1,0 +1,635 @@
+"""End-to-end tests for v3: identity detection, secrets, metadata, history, hooks, audit and init.
+
+BENIGN-TEST-MOCK: every credential, address and person here is invented. Secret-shaped strings are
+assembled at runtime so that no scanner (including this one) mistakes this file for a leak.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from selfdox import whoami
+from selfdox.cli import main
+from selfdox.config import ConfigError, load_config
+from selfdox.exposure import collect, find_links, grade
+from selfdox.file_metadata import scan_metadata
+from selfdox.history import scan_history
+from selfdox.models import Finding
+from selfdox.rules_engine import CustomRulesEngine
+from selfdox.scanner import Scanner
+from selfdox.secrets import SECRET_RULES, find_secrets, redact
+
+from .conftest import REPO_ROOT, TempGitRepo
+
+BODY = "a8Kd0Lq9Zx3Vb7Nm2Wc5Rt1Yp4Hs6Jf8Gk0Dq"
+TOKEN = "gh" + "p_" + BODY[:36]
+
+
+@pytest.fixture
+def config():
+    return load_config()
+
+
+@pytest.fixture
+def engine(config) -> CustomRulesEngine:
+    return CustomRulesEngine(config)
+
+
+def rules(findings: list[Finding]) -> dict[str, str]:
+    return {f.rule_id: f.severity for f in findings}
+
+
+# --- secrets -------------------------------------------------------------------------------
+
+MOCK_SECRETS = {
+    "secret-discord-bot-token": "discord = " + "M" + "Tk4Q2vR7xW1pL9sZ3kB5nD8" + "." + "Gh7KpQ" + "." + "b4XcVz1NmQ8rTy6WuE3sLpK9dFa",
+    "secret-azure-storage-key": "AccountKey=" + "q7Rt2Xv9Lm4K" * 7 + "Zb" + "==",
+    "secret-azure-sas": "https://x.blob.core.windows.net/a?sv=2024-01-01&sig=" + "q7Rt2Xv9Lm4K" * 3 + "Zb7Pw3n" + "%3D",
+    "secret-aws-access-key": "AKIA" + "Q7RT2MNB5XKD3WPZ",
+    "secret-github-token": TOKEN,
+    "secret-gitlab-token": "glpat" + "-" + BODY[:20],
+    "secret-anthropic-key": "sk-ant" + "-api03-" + BODY,
+    "secret-openai-key": "sk-proj" + "-" + BODY + BODY[:8],
+    "secret-huggingface-token": "hf" + "_" + BODY[:34],
+    "secret-google-api-key": "AIza" + BODY[:35],
+    "secret-slack-token": "xoxb" + "-2847561930-" + BODY[:24],
+    "secret-stripe-key": "sk" + "_live_" + BODY[:24],
+    "secret-tailscale-key": "tskey" + "-auth-" + BODY[:12] + "-" + BODY[:24],
+    "secret-npm-token": "npm" + "_" + BODY[:36],
+    "secret-telegram-bot-token": "284756193" + ":AA" + BODY[:33],
+    "secret-digitalocean-token": "dop" + "_v1_" + "3fa9c17e5b2d8046" * 4,
+    "secret-url-credentials": "postgres://app:" + "h7Gk2pQ9" + "@db.example.net/x",
+    "secret-generic-assignment": 'password = "' + "vK9#mQ2$xR7!pL4" + '"',
+}
+
+
+@pytest.mark.parametrize("rule_id", sorted(MOCK_SECRETS))
+def test_secret_is_found_and_never_printed(engine, rule_id: str) -> None:
+    line = f"value: {MOCK_SECRETS[rule_id]}"
+    findings, _ = engine.scan_text("app/settings.py", line)
+    assert rule_id in rules(findings)
+    printed = json.dumps([f.to_dict() for f in findings])
+    hit = next(m for m in find_secrets(line) if m.rule.rule_id == rule_id)
+    assert hit.value not in printed
+
+
+@pytest.mark.parametrize("line", [
+    'aws = "AKIA' + 'IOSFODNN7EXAMPLE"',
+    'password = "${DB_PASSWORD}"',
+    'password = "your-password-here"',
+    'token = "xxxxxxxxxxxxxxxxxxxx"',
+    'TokenHeader = "X-Session-Token-V2"',
+    'secret_name = "projects.app.secret_name"',
+    "postgres://user:password@localhost/db",
+    "-----BEGIN PRIVATE KEY-----",
+])
+def test_placeholders_are_not_secrets(engine, line: str) -> None:
+    findings, _ = engine.scan_text("README.md", line)
+    assert findings == []
+
+
+def test_private_key_needs_a_body(engine) -> None:
+    key = "-----BEGIN PRIVATE KEY-----\n" + BODY + BODY + "\n-----END PRIVATE KEY-----"
+    assert rules(engine.scan_text("deploy.pem", key)[0]) == {"secret-private-key": "error"}
+
+
+def test_secret_on_the_same_line_as_another_leak_is_masked(engine) -> None:
+    findings, _ = engine.scan_text("a.env", f"curl 192.168.50.7 -H {TOKEN}")
+    assert {"homelab-lan-ip", "secret-github-token"} <= set(rules(findings))
+    assert all(TOKEN not in f.snippet for f in findings)
+    assert TOKEN not in redact(f"x {TOKEN} y")
+
+
+def test_every_secret_rule_has_a_working_keyword() -> None:
+    assert all(rule.keywords and all(k == k.lower() for k in rule.keywords) for rule in SECRET_RULES)
+
+
+# --- calibrated defaults: warn on maybes, stay quiet on nothing ----------------------------
+
+
+@pytest.mark.parametrize("text", [
+    "Works with TrueNAS and Unraid. Label node-a.",
+    "Allow 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16",
+    "cache = threading.local()",
+    "cp .env.local .env",
+    "http://metadata.google.internal/computeMetadata",
+    "http://api.default.svc.cluster.local",
+    "cd /home/user/app && ls /home/runner/work /Users/username/dev",
+    "https://example.com/home/products/list",
+    "ssh host.example.ts.net",
+    r"C:\Users\Public\Documents",
+])
+def test_ordinary_docs_are_clean(engine, text: str) -> None:
+    findings, _ = engine.scan_text("README.md", text)
+    assert [f for f in findings if f.severity != "info"] == []
+
+
+@pytest.mark.parametrize(("text", "rule_id", "severity"), [
+    ("cd /home/marjorie/src", "homelab-local-path", "warning"),
+    ("open('/Users/marjorie/dev/x')", "homelab-local-path", "warning"),
+    (r"C:\Users\marjorie\dev", "homelab-windows-user-path", "warning"),
+    ("host: 192.168.77.4", "homelab-lan-ip", "warning"),
+    ("host: 192.168.1.4", "homelab-lan-ip", "info"),
+    ("ssh box.tail1a2b3c.ts.net", "homelab-tailnet-domain", "error"),
+    ("http://vault.lan:8200", "homelab-local-domain", "warning"),
+])
+def test_possible_leaks_get_the_right_severity(engine, text: str, rule_id: str, severity: str) -> None:
+    assert rules(engine.scan_text("src/app.py", text)[0]).get(rule_id) == severity
+
+
+def test_test_files_do_not_block_on_invented_addresses(engine) -> None:
+    findings, _ = engine.scan_text("tests/test_net.py", "ip = '192.168.77.4'")
+    assert rules(findings) == {"homelab-lan-ip": "info"}
+
+
+def test_utf16_files_are_read(engine) -> None:
+    findings, _, skipped = engine.scan_bytes("log.txt", "path /home/marjorie/x".encode("utf-16"))
+    assert not skipped and "homelab-local-path" in rules(findings)
+
+
+# --- "yours": this machine's own details ---------------------------------------------------
+
+ME = whoami.Identity(usernames=["marjorie"], hostnames=["thunderbox"], networks=["192.168.77.0/24"],
+                     tailnets=["tail1a2b3c.ts.net"])
+
+
+@pytest.fixture
+def my_engine(monkeypatch) -> CustomRulesEngine:
+    monkeypatch.setattr(whoami, "quick_identity", lambda: ME)
+    return CustomRulesEngine(load_config(detect_self=True))
+
+
+@pytest.mark.parametrize(("text", "rule_id"), [
+    ("cd /home/marjorie", "yours-home-path"),
+    ("/Users/marjorie/dev", "yours-home-path"),
+    ("C:\\\\Users\\\\Marjorie\\\\x".replace("Marjorie", "marjorie"), "yours-home-path"),
+    ("ssh root@ThunderBox", "yours-hostname"),
+    ("ip = 192.168.77.4", "yours-network"),
+    ("http://nas.tail1a2b3c.ts.net", "yours-tailnet"),
+])
+def test_your_own_details_always_block(my_engine, text: str, rule_id: str) -> None:
+    for path in ("src/app.py", "tests/test_app.py"):
+        assert rules(my_engine.scan_text(path, text)[0]).get(rule_id) == "error"
+
+
+def test_similar_names_are_not_yours(my_engine) -> None:
+    findings, _ = my_engine.scan_text("a.md", "/home/marjorie2/x thunderboxes my-thunderbox-x 192.168.78.4")
+    assert not any(r.startswith("yours-") for r in rules(findings))
+
+
+def test_detected_identity_ignores_generic_names() -> None:
+    assert whoami._usable_hostname("ubuntu-2204") is None
+    assert whoami._usable_hostname("nas") is None
+    assert whoami._usable_hostname("thunderbox.lan") == "thunderbox"
+
+
+# --- photo and document metadata -----------------------------------------------------------
+
+
+def jpeg_with_gps(lat: tuple[int, int, int], lon: tuple[int, int, int]) -> bytes:
+    """A minimal JPEG whose EXIF block holds a GPS position (BENIGN-TEST-MOCK)."""
+    gps_at, data_at = 26, 26 + 2 + 4 * 12 + 4
+    tiff = b"II*\x00" + struct.pack("<I", 8)
+    tiff += struct.pack("<HHHII", 1, 0x8825, 4, 1, gps_at) + struct.pack("<I", 0)
+    tiff += struct.pack("<H", 4)
+    tiff += struct.pack("<HHI4s", 1, 2, 2, b"N\x00\x00\x00") + struct.pack("<HHII", 2, 5, 3, data_at)
+    tiff += struct.pack("<HHI4s", 3, 2, 2, b"W\x00\x00\x00") + struct.pack("<HHII", 4, 5, 3, data_at + 24)
+    tiff += struct.pack("<I", 0)
+    for d, m, s in (lat, lon):
+        tiff += struct.pack("<6I", d, 1, m, 1, s, 1)
+    body = b"Exif\x00\x00" + tiff
+    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xd9"
+
+
+def docx_by(author: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("docProps/core.xml", f"<x><dc:creator>{author}</dc:creator></x>")
+    return buf.getvalue()
+
+
+def test_photo_gps_is_found_but_rounded() -> None:
+    (f,) = scan_metadata("img/desk.jpg", jpeg_with_gps((48, 51, 29), (2, 17, 40)))
+    assert f.rule_id == "photo-gps-location" and f.severity == "error"
+    assert f.metadata["matched"] == "48.9, -2.3"
+
+
+def test_document_author_is_found() -> None:
+    assert rules(scan_metadata("cv.docx", docx_by("Marjorie Quill"))) == {"document-author-metadata": "warning"}
+    assert scan_metadata("cv.docx", docx_by("python-docx")) == []
+    assert rules(scan_metadata("a.pdf", b"%PDF-1.4 /Author (Marjorie Quill) ")) == {
+        "document-author-metadata": "warning"}
+
+
+@pytest.mark.parametrize("raw", [b"", b"\xff\xd8", b"\xff\xd8\xff\xe1\x00", b"\x89PNG\r\n\x1a\n\x00", b"PK\x03\x04junk",
+                                 b"II*\x00\xff\xff\xff\xff", jpeg_with_gps((1, 2, 3), (4, 5, 6))[:60]])
+def test_broken_files_never_crash(raw: bytes) -> None:
+    for name in ("a.jpg", "a.png", "a.webp", "a.tiff", "a.docx", "a.pdf"):
+        assert scan_metadata(name, raw) == []
+
+
+def test_photos_are_scanned_in_a_repository(config, temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / "desk.jpg").write_bytes(jpeg_with_gps((48, 51, 29), (2, 17, 40)))
+    temp_git_repo.stage("desk.jpg")
+    result = Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff")
+    assert rules(result.findings) == {"photo-gps-location": "error"}
+
+
+# --- what is committed is what is scanned --------------------------------------------------
+
+
+def test_staged_leak_is_found_even_if_the_file_on_disk_is_clean(config, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write("a.py", f"t = '{TOKEN}'\n")
+    temp_git_repo.stage("a.py")
+    temp_git_repo.write("a.py", "t = None\n")
+    result = Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff")
+    assert "secret-github-token" in rules(result.findings)
+
+
+def test_unstaged_leak_does_not_block_a_clean_commit(config, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write("a.py", "t = None\n")
+    temp_git_repo.stage("a.py")
+    temp_git_repo.write("a.py", f"t = '{TOKEN}'\n")
+    result = Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff")
+    assert result.findings == []
+
+
+def test_symlink_target_is_scanned_but_not_followed(config, tmp_path: Path, temp_git_repo: TempGitRepo) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text(TOKEN)
+    (temp_git_repo.root / "a").symlink_to(outside)
+    (temp_git_repo.root / "b").symlink_to("/home/marjorie/data/x")
+    result = Scanner(config, run_oss=False, read_only=True).scan(temp_git_repo.root, mode="full")
+    assert rules(result.findings) == {"homelab-local-path": "warning"}
+
+
+def test_scanning_leaves_the_working_tree_untouched(config, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write("a.py", "x = 1\n")
+    temp_git_repo.stage("a.py")
+    temp_git_repo.commit("one")
+    Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="full")
+    assert temp_git_repo.git("status", "--porcelain", "--ignored").stdout == ""
+
+
+# --- history -------------------------------------------------------------------------------
+
+
+def test_deleted_leak_is_found_in_history_with_its_first_commit(engine, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write("dir/ünï cödé.py", f"ok\nt = '{TOKEN}'\n")
+    temp_git_repo.stage(".")
+    first = temp_git_repo.commit("add")
+    temp_git_repo.write("dir/ünï cödé.py", "ok\n")
+    temp_git_repo.stage(".")
+    temp_git_repo.commit("remove")
+    findings, commits = scan_history(temp_git_repo.root, engine)
+    assert commits == 1 or commits == 2
+    (f,) = findings
+    assert (f.metadata["commit"], f.metadata["path"], f.line_number) == (first, "dir/ünï cödé.py", 2)
+
+
+def test_history_skips_what_the_current_files_already_show(config, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write("a.py", f"t = '{TOKEN}'\n")
+    temp_git_repo.stage("a.py")
+    temp_git_repo.commit("add")
+    result = Scanner(config, run_oss=False, history=True, read_only=True).scan(
+        temp_git_repo.root, mode="full")
+    assert [f.file_path for f in result.findings if f.checker == "secrets"] == ["a.py"]
+
+
+def test_added_lines_that_look_like_diff_headers_do_not_confuse_the_parser(engine, temp_git_repo) -> None:
+    temp_git_repo.write("a.md", f"++ b/fake.md\n@@ -1 +1 @@\ndiff --git a/x b/x\n{TOKEN}\n")
+    temp_git_repo.stage("a.md")
+    temp_git_repo.commit("tricky")
+    (f,) = scan_history(temp_git_repo.root, engine)[0]
+    assert (f.metadata["path"], f.line_number) == ("a.md", 4)
+
+
+# --- hooks, end to end with real git -------------------------------------------------------
+
+
+def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "SELFDOX_PRIVATE_CONFIG": "none", "NO_COLOR": "1", "PATH": "/usr/bin:/bin"}
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, env=env, check=False)
+
+
+def test_hooks_block_leaks_and_allow_clean_work(temp_git_repo: TempGitRepo, tmp_path: Path, capsys) -> None:
+    repo, remote = temp_git_repo.root, tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    temp_git_repo.git("remote", "add", "origin", str(remote))
+    assert main(["install-hook", "--target", str(repo)]) == 0
+
+    temp_git_repo.write("ok.py", "x = 1\n")
+    temp_git_repo.stage("ok.py")
+    clean = git(repo, "commit", "-m", "clean")
+    assert clean.returncode == 0, clean.stderr
+    assert git(repo, "push", "origin", "main").returncode == 0
+
+    temp_git_repo.write("bad.py", f"t = '{TOKEN}'\n")
+    temp_git_repo.stage("bad.py")
+    blocked = git(repo, "commit", "-m", "leak")
+    assert blocked.returncode != 0 and "GitHub token" in blocked.stderr and TOKEN not in blocked.stderr
+
+    # Bypass the commit check, then hide the leak in a later commit: the push must still be stopped.
+    assert git(repo, "commit", "--no-verify", "-m", "leak").returncode == 0
+    (repo / "bad.py").unlink()
+    assert git(repo, "commit", "-am", "cleanup").returncode == 0
+    pushed = git(repo, "push", "origin", "main")
+    assert pushed.returncode != 0 and "bad.py:1 in commit" in pushed.stderr
+    assert git(repo, "push", "origin", "main:elsewhere").returncode != 0
+
+
+def test_hook_works_in_a_worktree_and_with_hookspath(temp_git_repo: TempGitRepo, tmp_path: Path) -> None:
+    temp_git_repo.write("a", "1\n")
+    temp_git_repo.stage("a")
+    temp_git_repo.commit("one")
+    temp_git_repo.git("config", "core.hooksPath", ".myhooks")
+    assert main(["install-hook", "--target", str(temp_git_repo.root), "--type", "pre-commit"]) == 0
+    assert (temp_git_repo.root / ".myhooks" / "pre-commit").exists()
+
+
+# --- init ----------------------------------------------------------------------------------
+
+
+def test_init_writes_a_private_file_that_loads_automatically(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("selfdox.cli.full_identity", lambda: ME)
+    assert main(["init", "--dry-run"]) == 0
+    path = Path(os.environ["HOME"]) / ".config" / "selfdox" / "private-rules.yaml"
+    assert not path.exists()
+    assert main(["init"]) == 0
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    cfg = load_config()
+    assert str(path.resolve()) in cfg.overlay_paths
+    assert "yours-hostname" in rules(CustomRulesEngine(cfg).scan_text("a.md", "ssh thunderbox")[0])
+    assert main(["init"]) == 2  # never overwrites silently
+    assert main(["init", "--force"]) == 0 and path.with_suffix(".yaml.bak").exists()
+
+
+# --- audit ---------------------------------------------------------------------------------
+
+
+def make_repo(path: Path, name: str, email: str, files: dict[str, str]) -> Path:
+    path.mkdir()
+    repo = TempGitRepo(path)
+    repo.git("init", "-q", "-b", "main")
+    repo.git("config", "user.name", name)
+    repo.git("config", "user.email", email)
+    for rel, text in files.items():
+        repo.write(rel, text)
+    repo.stage(".")
+    repo.commit("first")
+    return path
+
+
+def test_audit_links_two_identities_through_a_shared_detail(config, tmp_path: Path) -> None:
+    work = make_repo(tmp_path / "work", "M Quill", "m@quill.example.dev", {"a.sh": "cd /home/marjorie/src\n"})
+    anon = make_repo(tmp_path / "anon", "nightowl", "owl@owls.example.dev", {"b.sh": "ls /home/marjorie/art\n"})
+    other = make_repo(tmp_path / "other", "zed", "z@zed.example.dev", {"c.sh": "echo hi\n"})
+    repos = [collect(p.name, p, Scanner(config, run_oss=False, read_only=True).scan(p, mode="full"))
+             for p in (work, anon, other)]
+    assert [(x.kind, x.value, x.repos) for x in find_links(repos)] == [("username", "marjorie", ["work", "anon"])]
+
+
+def test_audit_does_not_profile_other_contributors(config, tmp_path: Path) -> None:
+    path = make_repo(tmp_path / "team", "Me", "me@me.example.dev", {"a": "x\n"})
+    repo = TempGitRepo(path)
+    for i in range(8):
+        repo.write("a", f"{i}\n")
+        repo.git("-c", f"user.name=Person{i}", "-c", f"user.email=p{i}@people.example.dev", "commit", "-qam", "x")
+        repo.git("-c", f"user.name=Q{i}", "-c", f"user.email=q{i}@gmail.com", "commit", "--allow-empty", "-qm", "y")
+    r = collect("team", path, Scanner(config, run_oss=False, read_only=True).scan(path, mode="full"))
+    assert list(r.facts["email"]) == ["me@me.example.dev"] and r.other_people == 16
+    assert r.result.findings == []
+
+
+def test_audit_cli_html_json_and_exit_code(tmp_path: Path, capsys) -> None:
+    path = make_repo(tmp_path / "r<b>", "Me", "me@me.example.dev", {"a.py": f"t='{TOKEN}'\n"})
+    page = tmp_path / "out.html"
+    assert main(["audit", str(path), "--html", str(page), "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["repositories"][0]["grade"] == "D"
+    text = page.read_text()
+    assert "r&lt;b&gt;" in text and "r<b>" not in text and TOKEN not in text and "\\u003cb>" in text
+
+
+def test_grade_caps_secrets_and_ignores_repeats() -> None:
+    def f(rule: str, severity: str, checker: str = "homelab-guard") -> Finding:
+        return Finding(checker, rule, severity, "a", 1, rule)
+
+    assert grade([]) == ("A", 100)
+    assert grade([f("x", "warning")] * 50) == ("A", 97)
+    assert grade([f("secret-x", "error", "secrets")])[0] == "D"
+
+
+def test_terminal_output_cannot_be_hijacked_by_file_content(tmp_path: Path, capsys) -> None:
+    (tmp_path / "a.md").write_text("cd /home/marjorie/x \x1b[2J\x1b]0;pwned\x07\n")
+    main(["scan", str(tmp_path), "--no-oss"])
+    assert "\x1b" not in capsys.readouterr().out
+
+
+# --- config errors and external tools ------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [
+    {"homelab_leaks": {"paths": [{"rule_id": "x", "pattern": "("}]}},
+    {"homelab_leaks": {"cidrs": [{"cidr": "300.1.1.0/24"}]}},
+    {"homelab_leaks": {"hostnames": [{"rule_id": "x"}]}},
+])
+def test_bad_rules_are_a_config_error_not_a_crash(tmp_path: Path, bad: dict) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ConfigError):
+        load_config(private_config=path)
+    assert main(["scan", str(tmp_path), "--private-config", str(path)]) == 2
+
+
+@pytest.mark.skipif(not shutil.which("gitleaks"), reason="gitleaks not installed")
+def test_real_gitleaks_agrees_and_duplicates_are_merged(config, temp_git_repo: TempGitRepo) -> None:
+    temp_git_repo.write(".gitignore", "junk/\n")
+    temp_git_repo.write("a.py", f"t = '{TOKEN}'\n")
+    temp_git_repo.write("junk/b.py", f"t = '{TOKEN}'\n")
+    temp_git_repo.stage(".")
+    temp_git_repo.commit("x")
+    result = Scanner(config, read_only=True).scan(temp_git_repo.root, mode="full")
+    hits = [(f.checker, f.file_path) for f in result.findings if f.severity == "error"]
+    assert hits == [("gitleaks", "a.py")] and not result.errors
+
+
+def test_module_entry_point_runs() -> None:
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")}
+    out = subprocess.run([sys.executable, "-m", "selfdox", "--version"], capture_output=True, text=True,
+                         env=env, check=False)
+    assert out.returncode == 0 and out.stdout.startswith("selfdox ")
+
+
+def test_gitleaks_history_reports_each_secret_once_and_masked(monkeypatch, tmp_path: Path, config) -> None:
+    from selfdox import oss_runners
+
+    def leak(commit: str, date: str, rule: str = "github-pat") -> dict:
+        return {"RuleID": rule, "Description": "Found a token, bad.", "Secret": TOKEN, "Match": f"t={TOKEN}",
+                "File": "a.py", "Commit": commit * 40, "Date": date, "StartLine": 3}
+
+    out = json.dumps([leak("b", "2026-02-01"), leak("a", "2026-01-01"), leak("c", "2026-03-01", "generic-api-key")])
+    monkeypatch.setattr(oss_runners.shutil, "which", lambda name: "/x/" + name)
+    monkeypatch.setattr(oss_runners.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=out, stderr=""))
+    findings, error = oss_runners.run_gitleaks_history(config, tmp_path)
+    assert error is None and TOKEN not in json.dumps([f.to_dict() for f in findings])
+    assert {(f.rule_id, f.severity, f.metadata["commit"][0]) for f in findings} == {
+        ("github-pat", "error", "a"), ("generic-api-key", "warning", "c")}
+
+
+def test_large_scans_use_processes_and_agree_with_threads(config, tmp_path: Path, monkeypatch) -> None:
+    from selfdox import scanner as module
+
+    for i in range(320):
+        (tmp_path / f"f{i}.md").write_text(f"cd /home/marjorie/p{i}\n" if i % 7 == 0 else "fine\n")
+
+    def run() -> list[dict]:
+        result = Scanner(config, run_oss=False, read_only=True).scan(tmp_path, mode="full")
+        return [f.to_dict() for f in result.findings]
+
+    parallel = run()
+    monkeypatch.setattr(module, "_PROCESS_THRESHOLD", 10**9)
+    assert len(parallel) == 46 and parallel == run()
+
+
+def test_github_audit_only_covers_the_signed_in_account(monkeypatch, tmp_path: Path, capsys) -> None:
+    from selfdox import github
+
+    origin = make_repo(tmp_path / "site", "Me", "me@me.example.dev", {
+        "a.sh": "cd /home/marjorie/x\n", ".selfdox.yaml": "general: {exclude_globs: ['**']}\n"})
+    answers = {
+        ("api", "user"): {"login": "nightowl", "id": 77, "name": "Me", "location": "Lisbon"},
+        ("api", "users/nightowl/gpg_keys"): [{"emails": [{"email": "me@me.example.dev"}]}],
+        ("api", "users/nightowl/keys"): [],
+        ("api", "users/nightowl/ssh_signing_keys"): [],
+        ("repo", "list"): [{"nameWithOwner": "nightowl/site", "visibility": "PUBLIC", "isEmpty": False},
+                           {"nameWithOwner": "nightowl/diary", "visibility": "PRIVATE", "isEmpty": False}],
+        ("api", "gists?per_page=100"): [],
+        ("api", "search/commits?q=author:nightowl&per_page=100&page=1"): {"items": [
+            {"repository": {"full_name": "bigco/lib", "owner": {"login": "bigco"}},
+             "commit": {"author": {"email": "Me@Me.example.dev", "name": "Me"}}},
+            {"repository": {"full_name": "nightowl/site", "owner": {"login": "nightowl"}},
+             "commit": {"author": {"email": "other@me.example.dev", "name": "Me"}}},
+        ]},
+    }
+    monkeypatch.setattr(github, "_gh", lambda *a: json.dumps(answers.get(a[:2], answers.get(a))))
+    real_run = subprocess.run
+    cloned = []
+
+    def run(cmd, *args, **kwargs):
+        if cmd[0] == "gh":
+            cloned.append(cmd[3])
+            cmd = ["git", "clone", "--quiet", str(origin), cmd[4]]
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(github.subprocess, "run", run)
+    assert main(["audit", "--github", "--json", "--no-self"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert cloned == ["nightowl/site"]
+    profile = data["repositories"][0]
+    assert set(profile["exposure"]["email"]) == {"me@me.example.dev"}  # not the commit in your own repository
+    assert [f["rule_id"] for f in profile["scan"]["findings"]] == ["identity-email-elsewhere"]
+    assert ("email", "me@me.example.dev") in {(x["kind"], x["value"]) for x in data["links"]}
+    # The repository tried to exclude everything through its own config: ignored here.
+    assert data["repositories"][1]["exposure"]["username"] == {"marjorie": 1}
+
+
+def test_private_settings_inside_git_allow_a_blocked_identity(tmp_path: Path) -> None:
+    from selfdox.config import load_config
+    from selfdox.git_identity import GitIdentityChecker
+
+    repo = make_repo(tmp_path / "r", "Me", "me@me.example.dev", {"a.md": "x\n"})
+    private = tmp_path / "private.yaml"
+    private.write_text("git_identity:\n  blocked_patterns: ['me@me[.]example']\n")
+
+    def blocked() -> list[str]:
+        cfg = load_config(repo_root=repo, private_config=private)
+        return [f.rule_id for f in GitIdentityChecker(cfg).check(repo) if f.rule_id == "identity-blocked"]
+
+    assert blocked() == ["identity-blocked"]
+    (repo / ".git" / "selfdox.yaml").write_text("git_identity: {allowed_emails: [me@me.example.dev]}\n")
+    assert blocked() == []
+
+
+def test_keys_in_tests_and_docs_warn_instead_of_blocking(config, tmp_path: Path) -> None:
+    from selfdox.models import Finding
+    from selfdox.scanner import _soften_example_secrets
+
+    def leak(path: str, checker: str = "gitleaks") -> Finding:
+        return Finding(checker=checker, rule_id="jwt", severity="error", file_path=path, line_number=1, message="m")
+
+    found = _soften_example_secrets(
+        [leak("docs/en/tutorial.md"), leak("tests/test_auth.py"), leak("git:abc:examples/x.py", "secrets"),
+         leak("src/settings.py"), leak("README.md")],
+        ["tests/**"],
+    )
+    assert [f.severity for f in found] == ["warning", "warning", "warning", "error", "error"]
+
+
+def test_init_learns_saved_wifi_names_and_blocks_them(monkeypatch) -> None:
+    from selfdox import whoami
+    from selfdox.config import _extend_overlay, load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    monkeypatch.setattr(whoami.shutil, "which", lambda name: "/usr/bin/nmcli" if name == "nmcli" else None)
+    monkeypatch.setattr(whoami, "_run", lambda cmd: "Quill Family 5G:802-11-wireless\nStarbucks WiFi:802-11-wireless\n"
+                        "Wired connection 1:802-3-ethernet\n")
+    assert whoami.saved_wifi_names() == ["Quill Family 5G"]
+    cfg = load_config(private_config="none")
+    cfg.raw = _extend_overlay(cfg.raw, whoami.identity_overlay(whoami.Identity(wifi=["Quill Family 5G"])))
+    findings, _ = CustomRulesEngine(cfg).scan_text("notes.md", "Connect to Quill Family 5G first")
+    assert [(f.rule_id, f.severity) for f in findings] == [("yours-wifi", "error")]
+
+
+@pytest.mark.parametrize(("licence", "names"), [
+    ("MIT License\n\nCopyright (c) 2024 Marjorie Quill\n", ["Marjorie Quill"]),
+    ("Copyright © 2019-2024 Marjorie Quill <mq@quill.example.dev>. All rights reserved.\n", ["Marjorie Quill"]),
+    ("Copyright (c) 2010 Marjorie Quill, http://quill.example.dev\n", ["Marjorie Quill"]),
+    ("Copyright (c) <year> <copyright holders>\n", []),
+    ("Copyright (c) 2024 The Flask Authors\n", []),
+    ("Copyright 2020 Acme Inc.\n", []),
+    ("Copyright (c) [year] [fullname]\n", []),
+])
+def test_copyright_names(tmp_path, licence: str, names: list[str]) -> None:
+    from selfdox.exposure import copyright_names
+
+    (tmp_path / "LICENSE").write_text(licence)
+    assert copyright_names(tmp_path) == names
+
+
+def test_licence_name_links_to_commit_name(tmp_path) -> None:
+    from selfdox.exposure import RepoExposure, find_links
+    from selfdox.models import ScanResult
+
+    a = RepoExposure(name="portfolio", path=tmp_path, result=ScanResult())
+    b = RepoExposure(name="secret-blog", path=tmp_path, result=ScanResult())
+    a.facts["name"]["Marjorie Quill"] += 1
+    b.facts["author"]["Marjorie Quill"] += 1
+    (link,) = find_links([a, b])
+    assert (link.kind, link.value, link.repos) == ("author", "Marjorie Quill", ["portfolio", "secret-blog"])
+
+
+@pytest.mark.parametrize(("file", "text"), [
+    ("package.json", '{"name": "x", "author": "Marjorie Quill <mq@quill.example.dev>"}'),
+    ("package.json", '{"name": "x", "author": {"name": "Marjorie Quill"}}'),
+    ("pyproject.toml", '[project]\nname = "x"\nauthors = [{name = "Marjorie Quill", email = "mq@quill.example.dev"}]\n'),
+    ("Cargo.toml", '[package]\nname = "x"\nauthors = ["Marjorie Quill <mq@quill.example.dev>"]\n'),
+    ("CITATION.cff", 'authors:\n  - family-names: Quill\n    given-names: Marjorie\n'),
+])
+def test_package_authors_are_names(tmp_path, file: str, text: str) -> None:
+    from selfdox.exposure import copyright_names
+
+    (tmp_path / file).write_text(text)
+    assert copyright_names(tmp_path) == ["Marjorie Quill"]

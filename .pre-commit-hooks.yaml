@@ -1,0 +1,8 @@
+- id: selfdox
+  name: selfdox
+  description: Find personal details, home network leaks and secrets in staged changes
+  entry: selfdox hook pre-commit
+  language: python
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]

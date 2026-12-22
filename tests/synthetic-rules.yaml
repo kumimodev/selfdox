@@ -1,0 +1,242 @@
+# Synthetic rules used by the test suite. NOT the shipped defaults (those live in
+# src/selfdox/config.py). Every brand, host and path below is made up.
+#
+# Design principle (OSS-First):
+#   Generic secret detection, SAST, and code-quality linting are delegated to
+#   battle-tested OSS tools (gitleaks, trufflehog, ruff, semgrep, biome).
+#   This file defines ONLY domain-specific custom rules, using SYNTHETIC examples:
+#     1. Multi-brand separation (brand-alpha / brand-beta / brand-gamma are placeholders)
+#     2. Homelab IP / Tailscale tailnet / internal hostname / local path leaks
+#     3. Git history identity audit (personal emails, cross-brand UIDs, AI trailers)
+#
+# PRIVATE RULES: never commit your real brand names, hostnames, or paths here.
+# Put them in a private overlay file OUTSIDE the repo and point to it with
+#   --private-config /path/to/private-rules.yaml   or   SELFDOX_PRIVATE_CONFIG=/path/...
+# Overlay lists extend these defaults; list dotted keys under `replace:` to replace instead.
+
+version: 2
+
+general:
+  # Max file size (bytes) for text scanning (5 MB default; archives handled separately)
+  max_file_size: 5242880
+  # Inline suppression marker (e.g. `# selfdox:ignore` or `// selfdox:ignore rule-id`)
+  ignore_marker: "selfdox:ignore"
+  # Incremental drift corrector: promote diff scan to full scan after N commits or H hours
+  drift_max_commits: 25
+  drift_max_hours: 12
+  # Paths always excluded from scanning
+  exclude_globs:
+    - ".git/**"
+    - ".selfdox/**"
+    - "node_modules/**"
+    - "target/**"
+    - "dist/**"
+    - "build/**"
+    - "__pycache__/**"
+    - ".venv/**"
+    - "venv/**"
+    - ".pytest_cache/**"
+    - ".mypy_cache/**"
+    - ".ruff_cache/**"
+    - "vendor/**"
+    - "*.lock"
+    - "package-lock.json"
+    - "yarn.lock"
+    - "pnpm-lock.yaml"
+    - "Cargo.lock"
+    - "poetry.lock"
+    - "uv.lock"
+    - "*.min.js"
+    - "*.min.css"
+    - "*.map"
+    - "*.pyc"
+    - "*.pyo"
+    - "*.png"
+    - "*.jpg"
+    - "*.jpeg"
+    - "*.gif"
+    - "*.webp"
+    - "*.ico"
+    - "*.svg"
+    - "*.woff"
+    - "*.woff2"
+    - "*.ttf"
+    - "*.otf"
+    - "*.pdf"
+    - "*.mp3"
+    - "*.mp4"
+    - "*.wav"
+    - "*.ogg"
+
+# OSS tool orchestration (adopted first before custom rules)
+oss:
+  gitleaks:
+    enabled: true
+    severity: error
+  trufflehog:
+    enabled: true
+    severity: error
+    only_verified: true
+  ruff:
+    enabled: true
+    severity: warning
+    select: ["S", "FLY", "T20"]
+    error_prefixes: ["S"]
+  semgrep:
+    enabled: true
+    severity: warning
+    configs: ["auto", "p/secrets"]
+  biome:
+    enabled: true
+    severity: warning
+
+# ─────────────────────────────────────────────────────────────────
+# CUSTOM LAYER 1: Multi-brand separation (synthetic placeholder brands)
+# ─────────────────────────────────────────────────────────────────
+brand_separation:
+  enabled: true
+  cross_contamination_severity: error
+  wrong_context_severity: error
+  check_file_level_mixing: true
+  # Optional explicit owning brand for the current repo (a key under `brands`, or null)
+  repo_brand: null
+  # File path globs allowed to reference multiple brands (e.g. brand policy docs)
+  allow_paths: []
+  brands:
+    brand-alpha:
+      display_name: "Brand Alpha"
+      patterns:
+        - '(?i)\bbrand-alpha(?:\.example)?\b'
+      allowed_contexts:
+        - "brand-alpha/**"
+        - "**/brand-alpha/**"
+        - "docs/brand-alpha/**"
+    brand-beta:
+      display_name: "Brand Beta"
+      patterns:
+        - '(?i)\bbrand-beta(?:\.example)?\b'
+        - '(?i)@brand-beta\b'
+      allowed_contexts:
+        - "brand-beta/**"
+        - "**/brand-beta/**"
+        - "docs/brand-beta/**"
+    brand-gamma:
+      display_name: "Brand Gamma"
+      patterns:
+        - '(?i)\bbrand[- ]gamma(?:\s*studio)?\b'
+        - 'ブランドガンマ'
+      allowed_contexts:
+        - "brand-gamma/**"
+        - "**/brand-gamma/**"
+        - "docs/brand-gamma/**"
+
+# ─────────────────────────────────────────────────────────────────
+# CUSTOM LAYER 2: Homelab IP, Tailnet, Hostname & Local Path Leaks
+# ─────────────────────────────────────────────────────────────────
+homelab_leaks:
+  enabled: true
+  # Private LAN & Tailscale CGNAT CIDRs (loopback, 0.0.0.0, RFC5737 doc IPs excluded)
+  cidrs:
+    - cidr: "192.168.0.0/16"
+      rule_id: "homelab-lan-ip"
+      severity: error
+      message: "Private LAN IPv4 address (192.168.0.0/16) detected"
+    - cidr: "10.0.0.0/8"
+      rule_id: "homelab-lan-ip"
+      severity: error
+      message: "Private RFC1918 IPv4 address (10.0.0.0/8) detected"
+    - cidr: "172.16.0.0/12"
+      rule_id: "homelab-lan-ip"
+      severity: error
+      message: "Private RFC1918 IPv4 address (172.16.0.0/12) detected"
+    - cidr: "100.64.0.0/10"
+      rule_id: "homelab-tailscale-ip"
+      severity: error
+      message: "Tailscale CGNAT IPv4 address (100.64.0.0/10) detected"
+    - cidr: "fd00::/8"
+      rule_id: "homelab-ipv6-ula"
+      severity: error
+      message: "Private IPv6 ULA address (fd00::/8) detected"
+  generic_cidrs: []
+  test_severity: null
+  # Safe IPv4/IPv6 ranges explicitly allowed (documentation examples, loopback, bind-all)
+  safe_cidrs:
+    - "127.0.0.0/8"
+    - "0.0.0.0/8"
+    - "192.0.2.0/24"
+    - "198.51.100.0/24"
+    - "203.0.113.0/24"
+    - "::1/128"
+    - "::/128"
+  # Tailscale tailnet domains, homelab machine names, and local hostnames
+  hostnames:
+    - rule_id: "homelab-tailnet-domain"
+      severity: error
+      pattern: '(?i)\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]+)?\.ts\.net\b'
+      message: "Tailscale MagicDNS (.ts.net) hostname detected"
+    - rule_id: "homelab-node-hostname"
+      severity: error
+      # Placeholder hostnames (node-a, node-b, ...): add your real machine names in your PRIVATE overlay
+      pattern: '(?i)\b(?:node-[a-z]\.(?:local|lan)|node-[a-z](?!\.[a-z0-9])|pve\.local|pve\.lan|truenas|unraid)\b'
+      message: "Homelab machine hostname detected"
+    - rule_id: "homelab-internal-endpoint"
+      severity: error
+      pattern: '(?i)\b(?:node-[a-z]|pve|vm-[0-9]+|lxc-[0-9]+):(?:8006|8080|11434)\b'
+      message: "Internal homelab service endpoint detected"
+    - rule_id: "homelab-local-domain"
+      severity: warning
+      pattern: '(?i)\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:home\.arpa|internal\.lan|homelab\.local)\b'
+      message: "Internal homelab local domain detected"
+  # Test files may embed path-traversal payloads ("x/../../etc/shadow") as security fixtures: not a leak.
+  traversal_safe_globs:
+    - "tests/**"
+    - "test/**"
+    - "**/tests/**"
+    - "**/test/**"
+    - "**/__tests__/**"
+    - "**/test_*.py"
+    - "**/*_test.py"
+    - "**/*.test.*"
+    - "**/*.spec.*"
+  # Local machine paths and sensitive user/system paths
+  paths:
+    - rule_id: "homelab-local-path"
+      severity: error
+      pattern: '(?:/home/example-user(?:/|\b)|/etc/example-queue/|/srv/example-kb/|/srv/example-media/)'
+      message: "Homelab absolute filesystem path detected"
+    - rule_id: "homelab-sensitive-path"
+      severity: error
+      pattern: '(?:/root/\.|/etc/shadow\b|~?/\.ssh/id_[a-z0-9_]+|~?/\.gnupg/|~?/\.aws/credentials|~?/\.kube/config|~?/\.docker/config\.json)'
+      message: "Sensitive local host credential path detected"
+    - rule_id: "homelab-windows-user-path"
+      severity: warning
+      pattern: '(?i)\b[A-Z]:\\Users\\(?!Public\\|Default\\|YourName\\|<user>\\)[A-Za-z0-9._-]+\\'
+      message: "Personal Windows user profile path detected"
+
+# ─────────────────────────────────────────────────────────────────
+# CUSTOM LAYER 3: Git history identity audit (runs on full scans and --base..--head range scans)
+# ─────────────────────────────────────────────────────────────────
+git_identity:
+  enabled: true
+  max_commits: 5000
+  # Identity emails matching these globs are never flagged
+  allowed_emails:
+    - "*@example.com"
+    - "*@example.org"
+    - "*@example.net"
+  personal_email_domains: [gmail.com, googlemail.com, outlook.com, hotmail.com, live.com, yahoo.com, icloud.com, me.com, proton.me, protonmail.com, qq.com, 163.com]
+  # Email domains that expose internal hosts (also flags single-label domains like user@workstation)
+  local_domain_suffixes: [".local", ".lan", ".internal", ".localdomain", ".home.arpa", ".ts.net"]
+  # Regexes matched against "Name <email>" that must never appear in published history
+  # (put real GitHub noreply UIDs / legal names in your PRIVATE overlay, not here)
+  blocked_patterns: []
+  ai_trailer_patterns:
+    - '(?im)^\s*co-authored-by:.*\b(?:claude|anthropic|copilot|chatgpt|openai|gemini|codex|cursor|aider)\b.*$'
+    - '(?im)^\s*co-authored-by:.*@(?:anthropic\.com|openai\.com)\b.*$'
+    - '(?im)^\s*(?:generated|created) (?:with|by) .*\b(?:claude|chatgpt|copilot|gemini)\b.*$'
+  severity:
+    personal_email: error
+    local_domain: error
+    cross_brand: error
+    blocked: error
+    ai_trailer: warning

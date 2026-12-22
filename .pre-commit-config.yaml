@@ -1,0 +1,14 @@
+# Checks for working on selfdox itself. To use selfdox in your project, see README.md.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.2
+    hooks:
+      - id: ruff
+  - repo: local
+    hooks:
+      - id: selfdox
+        name: selfdox (this checkout)
+        entry: env PYTHONPATH=src python3 -m selfdox hook pre-commit
+        language: system
+        pass_filenames: false
+        always_run: true

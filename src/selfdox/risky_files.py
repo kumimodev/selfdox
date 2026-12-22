@@ -1,0 +1,68 @@
+"""Files that should almost never be published, recognised by name alone."""
+
+from __future__ import annotations
+
+import re
+
+from .models import Finding
+
+_RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
+    (re.compile(rf"(?i)(?:^|/)(?:{pattern})$"), rule_id, severity, message)
+    for pattern, rule_id, severity, message in (
+        (r"\.(?:bash|zsh|python|node_repl|psql|mysql|sqlite|irb)_history|\.history|\.Rhistory|"
+         r"ConsoleHost_history\.txt|fish_history|\.histfile|\.zhistory",
+         "risky-shell-history", "error", "Command history: everything you typed, including passwords"),
+        (r"\.viminfo|\.netrwhist|\.lesshst|\.python_history\.bak|\.?recently-used\.xbel",
+         "risky-editor-history", "warning", "Editor history: lists files and folders you opened"),
+        (r"\.aider\.(?:chat|input)\.history(?:\.md)?|\.specstory/history/.+|\.claude/projects/.+|\.codex/sessions/.+|"
+         r"\.cursor/chats/.+|chatgpt[-_]export.*|conversations\.json",
+         "risky-ai-chat-log", "warning", "AI chat log: may contain anything you pasted into it"),
+        (r"\.claude/settings\.local\.json|CLAUDE\.local\.md", "risky-ai-local-settings", "warning",
+         "Personal AI assistant settings, meant to stay on your computer"),
+        (r"id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:ppk|keystore|jks|p12|pfx|kdbx?)|wallet\.dat|\.netrc|\.pgpass|\.htpasswd",
+         "risky-credential-file", "error", "Credential file"),
+        (r"\.git-credentials|\.docker/config\.json|\.vscode/sftp\.json|sitemanager\.xml|recentservers\.xml|WinSCP\.ini|"
+         r"rclone\.conf|\.s3cfg|\.boto|\.my\.cnf|\.aws/credentials|\.azure/accessTokens\.json|"
+         r"gcloud/(?:credentials|access_tokens)\.db|token\.pickle|client_secret[\w.-]*\.json",
+         "risky-credential-store", "warning", "A tool's saved logins: server addresses with passwords or tokens"),
+        (r"secring\.gpg|\.gnupg/private-keys-v1\.d/.+|\.vault[_-]pass(?:word)?(?:\.txt)?|vault[_-]password(?:\.txt)?",
+         "risky-credential-file", "error", "Credential file"),
+        (r"core\.\d{2,7}|.+\.(?:hprof|dmp|mdmp)", "risky-memory-dump", "warning",
+         "Memory dump: holds whatever the program had in memory, often passwords and personal data"),
+        (r"(?:(?:dump|backup|db|database)(?:[-_.](?:\d[\d._-]*|full|all|data|prod|production|latest|db|dump|backup))*|"
+         r"(?:prod|production)[-_.]?(?:dump|backup|db|data)(?:[-_.][\w.-]*)?)\.sql(?:\.gz|\.bz2|\.xz|\.zip)?|.+\.sqlite3",
+         "risky-database-copy", "warning", "Copy of a database: may hold real people's accounts and data"),
+        (r"\.env(?:\.(?:local|prod|production|staging|development))?", "risky-env-file", "warning",
+         "Environment file: usually holds secrets"),
+        (r".+\.(?:ovpn|rdp|mobileconfig)", "risky-network-profile", "warning", "Connection profile for a private network"),
+        (r"\.DS_Store|Thumbs\.db|desktop\.ini", "risky-folder-metadata", "warning",
+         "System file listing the names of other files in this folder"),
+        (r"Login Data|Cookies|Web Data|places\.sqlite|cookies\.sqlite|logins\.json|key[34]\.db|formhistory\.sqlite",
+         "risky-browser-profile", "error", "Browser profile file: saved passwords, cookies or browsing history"),
+        (r".+\.har", "risky-browser-recording", "warning",
+         "Browser network recording: usually holds your cookies and login tokens"),
+        (r".+\.(?:pcap|pcapng)", "risky-network-capture", "warning",
+         "Network capture: shows your addresses, devices and often passwords"),
+        (r"terraform\.tfstate(?:\.backup)?|.+\.tfstate", "risky-terraform-state", "warning",
+         "Terraform state: stores passwords and keys in plain text"),
+        (r"\.kube/config|kubeconfig(?:\.ya?ml)?", "risky-kubeconfig", "warning", "Kubernetes login file"),
+        (r"xcuserdata/[^/]+\.xcuserdatad/.+", "risky-ide-user-data", "warning",
+         "Xcode's personal settings, in a folder named after your Mac login"),
+        (r"\.idea/(?:workspace\.xml|shelf/.+|usage\.statistics\.xml)|.+\.suo|.+\.(?:csproj|vbproj|vcxproj)\.user",
+         "risky-ide-user-data", "warning", "Your editor's personal workspace: recent files, run settings and sometimes passwords"),
+        (r"(?:\.ssh/)?known_hosts(?:\.old)?|\.ssh/config", "risky-ssh-hosts", "warning",
+         "SSH host list: names the servers you connect to"),
+        (r".+\.(?:bak|orig|swp|swo)|.+\.bak[-_.]?[\w.-]*|.+~", "risky-backup-copy", "warning",
+         "Backup copy: may still hold details you removed from the real file"),
+        (r".+\.(?:pst|ost|eml|msg|mbox|vcf|ics)", "risky-personal-export", "warning", "Exported mail, contacts or calendar"),
+    )
+)
+
+
+def check_file_name(rel_path: str) -> Finding | None:
+    path = rel_path.replace("\\", "/")
+    for pattern, rule_id, severity, message in _RULES:
+        if pattern.search(path):
+            return Finding(checker="risky-files", rule_id=rule_id, severity=severity, file_path=path, line_number=1,
+                           message=message, metadata={"matched": path})
+    return None
