@@ -82,7 +82,8 @@ def test_a_commit_message_that_names_your_machine_is_stopped(machine: Path) -> N
     editor.write_text("#!/bin/sh\n{ echo 'add greeting'; cat \"$1\"; echo '# ssh nas.tail1a2b3c.ts.net'; } > \"$1.new\"\n"
                       "mv \"$1.new\" \"$1\"\n")
     editor.chmod(0o755)
-    env = {**os.environ, "GIT_EDITOR": str(editor), "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@users.noreply.github.com",
+    env = {**os.environ, "GIT_EDITOR": f'sh "{editor.as_posix()}"',  # git's own sh needs forward slashes on Windows
+           "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@users.noreply.github.com",
            "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@users.noreply.github.com"}
     subprocess.run(["git", "-C", str(repo), "commit", "-q"], check=True, env=env, capture_output=True)
     assert git(repo, "log", "--format=%B").stdout.strip() == "add greeting"
