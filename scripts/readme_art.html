@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<!-- README pictures (banner and feature cards), drawn by scripts/readme_art.py. -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Display; src: url("FONT_DISPLAY"); }
+@font-face { font-family: Body; src: url("FONT_BODY_REGULAR"); font-weight: 400; }
+@font-face { font-family: Body; src: url("FONT_BODY"); font-weight: 700; }
+@font-face { font-family: Code; src: url("FONT_MONO"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: transparent; font-family: Body, sans-serif; color: #e8ecf4; }
+.scene { position: relative; overflow: hidden; border-radius: 22px; display: none;
+  background:
+    radial-gradient(700px 360px at 8% -20%, rgba(124, 58, 237, .38), transparent 70%),
+    radial-gradient(640px 380px at 104% 120%, rgba(6, 182, 212, .30), transparent 70%),
+    radial-gradient(420px 220px at 60% 40%, rgba(236, 72, 153, .08), transparent 70%), #05060c;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
+.scene.show { display: block; }
+.grid { position: absolute; left: -300px; right: -300px; bottom: -60px; height: 280px; transform-origin: 50% 100%;
+  transform: perspective(420px) rotateX(64deg);
+  background-image: linear-gradient(rgba(94, 234, 212, .14) 1px, transparent 1px), linear-gradient(90deg, rgba(94, 234, 212, .14) 1px, transparent 1px);
+  background-size: 52px 52px; mask-image: linear-gradient(to top, rgba(0,0,0,.95), transparent 85%); }
+.lines { position: absolute; inset: 0; opacity: .045; background-image: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
+.hud { position: absolute; font-family: Code, monospace; font-size: 11px; letter-spacing: .24em; color: rgba(125, 211, 252, .7); }
+.grad { background: linear-gradient(90deg, #c4b5fd, #f0abfc 30%, #67e8f9 75%); -webkit-background-clip: text; color: transparent; }
+
+/* Banner */
+#banner { width: 1000px; height: 300px; }
+#banner .mark { position: absolute; left: 70px; top: 78px; width: 144px; height: 144px; }
+#banner h1 { position: absolute; left: 248px; top: 72px; font-family: Display; font-weight: 400; font-size: 92px; letter-spacing: -.01em; line-height: 1; }
+#banner .tag { position: absolute; left: 252px; top: 180px; font-family: Display; font-size: 24px; color: #e8ecf4; }
+#banner .sub { position: absolute; left: 253px; top: 222px; font-size: 15px; color: #8e97ab; letter-spacing: .01em; }
+#banner .chips { position: absolute; right: 44px; top: 66px; display: flex; flex-direction: column; gap: 9px; align-items: flex-end; }
+.chip { font-family: Code; font-size: 10px; letter-spacing: .1em; padding: 6px 10px; border-radius: 999px; white-space: nowrap; color: #dbe4f3;
+  background: rgba(10, 12, 22, .7); box-shadow: inset 0 0 0 1px rgba(103, 232, 249, .35), 0 0 14px rgba(34, 211, 238, .15); }
+.chip b { color: #67e8f9; font-weight: 400; }
+.chip.p { box-shadow: inset 0 0 0 1px rgba(244, 114, 182, .45), 0 0 14px rgba(244, 114, 182, .18); }
+.chip.p b { color: #f9a8d4; }
+.chip.v { box-shadow: inset 0 0 0 1px rgba(196, 181, 253, .45), 0 0 14px rgba(167, 139, 250, .2); }
+.chip.v b { color: #c4b5fd; }
+
+/* Feature cards */
+#cards { width: 1000px; height: 584px; padding: 56px 34px 0; }
+#cards .hud.l { left: 36px; top: 22px; } #cards .hud.r { right: 36px; top: 22px; }
+.deck { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.card { position: relative; height: 146px; border-radius: 16px; padding: 16px 16px 0;
+  background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.02) 45%, rgba(255,255,255,.035));
+  box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.1); }
+.card::before { content: ""; position: absolute; inset: 0; border-radius: 16px; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, var(--a), rgba(255,255,255,.05) 40%, var(--b));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.card .ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  background: radial-gradient(circle at 30% 25%, var(--a), transparent 70%), rgba(255,255,255,.04); box-shadow: 0 0 18px var(--g); }
+.card .ico svg { width: 19px; height: 19px; stroke: #fff; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card h3 { margin-top: 12px; font-family: Display; font-weight: 400; font-size: 17px; }
+.card p { margin-top: 6px; font-size: 12.2px; line-height: 1.42; color: #9aa3b6; }
+.card .n { position: absolute; right: 14px; top: 14px; font-family: Code; font-size: 10px; letter-spacing: .14em; color: rgba(255,255,255,.28); }
+.c { --a: rgba(34,211,238,.75); --b: rgba(167,139,250,.5); --g: rgba(34,211,238,.25); }
+.m { --a: rgba(167,139,250,.8); --b: rgba(244,114,182,.5); --g: rgba(167,139,250,.28); }
+.k { --a: rgba(244,114,182,.8); --b: rgba(34,211,238,.45); --g: rgba(244,114,182,.28); }
+.foot { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-family: Code; font-size: 11.5px; letter-spacing: .16em; color: #7c86a0; }
+.foot b { color: #67e8f9; font-weight: 400; }
+</style></head>
+<body>
+
+<div class="scene" id="banner">
+  <div class="grid"></div><div class="lines"></div>
+  <div class="hud" style="left:36px;top:22px">SELFDOX // PRIVACY SELF-AUDIT</div>
+  <div class="hud" style="right:36px;top:22px">LOCAL · OFFLINE · NO TELEMETRY</div>
+  <svg class="mark" viewBox="0 0 144 144">
+    <defs>
+      <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset=".5" stop-color="#c4b5fd"/><stop offset="1" stop-color="#f472b6"/></linearGradient>
+      <filter id="bloom" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    <circle cx="72" cy="72" r="62" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
+    <circle cx="72" cy="72" r="62" fill="none" stroke="url(#ring)" stroke-width="1.5" stroke-dasharray="4 10" opacity=".8"/>
+    <circle cx="72" cy="72" r="44" fill="none" stroke="url(#ring)" stroke-width="7" filter="url(#bloom)"/>
+    <circle cx="72" cy="72" r="13" fill="url(#ring)" filter="url(#bloom)"/>
+    <path d="M72 2v18M72 124v18M2 72h18M124 72h18" stroke="#67e8f9" stroke-width="2" opacity=".7"/>
+  </svg>
+  <h1 class="grad">selfdox</h1>
+  <div class="tag">Dox yourself before someone else does.</div>
+  <div class="sub">See what a stranger can learn from your code, photos and commits. Then fix it.</div>
+  <div class="chips">
+    <div class="chip"><b>◆</b> SECRETS · PATHS · GPS</div>
+    <div class="chip v"><b>◆</b> LINKS YOUR ACCOUNTS</div>
+    <div class="chip p"><b>◆</b> WRITES YOUR DOSSIER</div>
+    <div class="chip"><b>◆</b> BLOCKS THE NEXT LEAK</div>
+  </div>
+</div>
+
+<div class="scene" id="cards">
+  <div class="grid"></div><div class="lines"></div>
+  <div class="hud l">WHAT A STRANGER CAN LEARN</div><div class="hud r">12 KINDS OF TRACE</div>
+  <div class="deck" id="deck"></div>
+  <div class="foot">ALL CHECKED ON YOUR COMPUTER · IN EVERY FILE <b>AND</b> EVERY OLD COMMIT</div>
+</div>
+
+<script>
+const I = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  id: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M14 10h4M14 14h3"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  net: '<circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12l-6 5M12 12l6 5"/>',
+  work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 13h18"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14h6M9 17h4"/>',
+};
+const CARDS = [
+  ["c", "user", "You", "Your username in /home/you, your computer's name and pasted shell prompts. Found automatically."],
+  ["m", "pin", "Where you are", "GPS in photos, videos and runs. Wi-Fi names on public maps. The city in a time zone setting."],
+  ["k", "moon", "When you sleep", "Your commit times draw your daily routine, and their time zone shows when you travelled."],
+  ["c", "id", "Who you are", "Personal emails, author names in PDFs and photos, phone and ID numbers, your profiles."],
+  ["m", "key", "Your keys", "SSH and PGP keys and the keys that signed your commits. Each one leads to a GitHub account."],
+  ["k", "link", "Your accounts", "The same analytics ID, donation wallet, Gravatar or bot owner in two projects joins them."],
+  ["c", "net", "Your network", "Private IPs, Tailscale names and .lan machines from your home network."],
+  ["m", "work", "Where you work", "Your company's package server in a lock file, Slack and Jira links, the company in Office files."],
+  ["k", "clock", "Your habits", "Commits minutes apart, the same trip abroad, copied files and sentences, writing quirks."],
+  ["c", "lock", "Your secrets", "37 kinds of key and password, plus everything gitleaks knows when it is installed."],
+  ["m", "file", "Your past", "All of it in deleted files and old commit messages, with whether it was already pushed."],
+  ["k", "code", "Your users", "Code that leaks once it runs: emails in logs, debug mode, open buckets, trackers."],
+];
+document.getElementById("deck").innerHTML = CARDS.map(([tone, icon, title, text], i) =>
+  `<div class="card ${tone}"><div class="n">${String(i + 1).padStart(2, "0")}</div><div class="ico"><svg viewBox="0 0 24 24">${I[icon]}</svg></div>
+   <h3>${title}</h3><p>${text}</p></div>`).join("");
+window.show = (id) => { document.querySelectorAll(".scene").forEach((s) => s.classList.toggle("show", s.id === id)); };
+</script>
+</body></html>

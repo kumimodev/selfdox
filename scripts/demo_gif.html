@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<!-- The README animation, drawn frame by frame by scripts/demo_gif.py. Everything shown is invented example data. -->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Display; src: url("FONT_DISPLAY"); }
+@font-face { font-family: Body; src: url("FONT_BODY"); font-weight: 700; }
+@font-face { font-family: Body; src: url("FONT_BODY_REGULAR"); font-weight: 400; }
+@font-face { font-family: Code; src: url("FONT_MONO"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 960px; height: 540px; overflow: hidden; background: #04050a; }
+#stage { position: relative; width: 960px; height: 540px; overflow: hidden; font-family: Body, sans-serif; color: #e8ecf4;
+  background:
+    radial-gradient(620px 340px at 12% -8%, rgba(124, 58, 237, .30), transparent 70%),
+    radial-gradient(560px 360px at 100% 108%, rgba(6, 182, 212, .24), transparent 70%),
+    radial-gradient(400px 200px at 50% 55%, rgba(236, 72, 153, .06), transparent 70%), #04050a; }
+#grid { position: absolute; left: -200px; right: -200px; bottom: -40px; height: 300px; transform-origin: 50% 100%;
+  transform: perspective(420px) rotateX(62deg);
+  background-image: linear-gradient(rgba(94, 234, 212, .13) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(94, 234, 212, .13) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: linear-gradient(to top, rgba(0,0,0,.9), transparent 85%); }
+#noise { position: absolute; inset: 0; opacity: .05; background-image: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px); }
+.hud { position: absolute; font-family: Code, monospace; font-size: 10.5px; letter-spacing: .22em; color: rgba(125, 211, 252, .75); }
+#title { position: absolute; top: 34px; width: 100%; text-align: center; font-family: Display, sans-serif; font-size: 34px; letter-spacing: .01em; }
+#title b { background: linear-gradient(90deg, #a78bfa, #22d3ee 60%, #f0abfc); -webkit-background-clip: text; color: transparent; font-weight: 400; }
+#sub { position: absolute; top: 84px; width: 100%; text-align: center; font-size: 15px; color: #8b93a7; letter-spacing: .02em; }
+.panel { position: absolute; top: 122px; width: 344px; height: 316px; border-radius: 18px; padding: 20px 20px 0;
+  background: linear-gradient(160deg, rgba(255,255,255,.075), rgba(255,255,255,.02) 40%, rgba(255,255,255,.035));
+  box-shadow: 0 30px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12); backdrop-filter: blur(14px); }
+.panel::before { content: ""; position: absolute; inset: 0; border-radius: 18px; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(167,139,250,.65), rgba(255,255,255,.06) 35%, rgba(34,211,238,.55));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+#left { left: 34px; } #right { right: 34px; }
+.head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-family: Display; font-size: 15px;
+  background: #0b0e17; box-shadow: 0 0 0 2px rgba(255,255,255,.08); position: relative; }
+.avatar::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; padding: 2px;
+  background: conic-gradient(from 200deg, #22d3ee, #a78bfa, #f472b6, #22d3ee);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.repo { font-family: Display; font-size: 19px; }
+.who { font-size: 12px; color: #8b93a7; margin-top: 2px; }
+.badge { margin-left: auto; font-family: Code; font-size: 9.5px; letter-spacing: .18em; padding: 5px 9px; border-radius: 999px; }
+.real { color: #86efac; background: rgba(34,197,94,.10); box-shadow: inset 0 0 0 1px rgba(134,239,172,.35), 0 0 18px rgba(34,197,94,.18); }
+.anon { color: #d8b4fe; background: rgba(168,85,247,.12); box-shadow: inset 0 0 0 1px rgba(216,180,254,.4), 0 0 18px rgba(168,85,247,.25); }
+.row { position: relative; height: 54px; padding: 6px 12px 0; border-radius: 10px; margin-bottom: 6px; }
+.row .file { font-family: Code; font-size: 10px; letter-spacing: .08em; color: #6b7387; text-transform: uppercase; }
+.row .val { font-family: Code; font-size: 13.5px; margin-top: 5px; color: #4a5163; white-space: nowrap; }
+.row.on { background: linear-gradient(90deg, rgba(34,211,238,.12), rgba(34,211,238,.02)); box-shadow: inset 0 0 0 1px rgba(34,211,238,.22); }
+.row.on .val { color: #e6fbff; text-shadow: 0 0 12px rgba(34,211,238,.55); }
+.row.on::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: #22d3ee; box-shadow: 0 0 10px #22d3ee; }
+#scan { position: absolute; left: 20px; right: 20px; height: 2px; background: linear-gradient(90deg, transparent, #67e8f9 15%, #fff 50%, #67e8f9 85%, transparent);
+  box-shadow: 0 0 14px 3px rgba(34,211,238,.65); opacity: 0; }
+#trail { position: absolute; left: 20px; right: 20px; height: 70px; background: linear-gradient(to top, rgba(34,211,238,.16), transparent); opacity: 0; }
+svg#links { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.chip { position: absolute; transform: translate(-50%, -50%); font-family: Code; font-size: 10px; letter-spacing: .08em; white-space: nowrap;
+  padding: 5px 9px; border-radius: 999px; color: #fff; background: rgba(10, 12, 22, .85);
+  box-shadow: inset 0 0 0 1px rgba(244,114,182,.55), 0 0 16px rgba(244,114,182,.35); opacity: 0; }
+#meter { position: absolute; left: 50%; top: 448px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; opacity: 0;
+  font-family: Code; font-size: 11px; letter-spacing: .2em; color: #f9a8d4; }
+#meter i { width: 26px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.08); display: inline-block; }
+#meter i.on { background: linear-gradient(90deg, #f472b6, #a78bfa); box-shadow: 0 0 10px rgba(244,114,182,.7); }
+#term { position: absolute; left: 34px; bottom: 22px; font-family: Code; font-size: 13px; color: #c9d1e3; padding: 9px 14px; border-radius: 10px;
+  background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+#term .p { color: #5eead4; } #term .ok { color: #f9a8d4; }
+#veil { position: absolute; inset: 0; background: radial-gradient(circle at 50% 46%, rgba(4,5,10,.86), rgba(4,5,10,.97) 70%); opacity: 0; }
+#verdict { position: absolute; top: 118px; width: 100%; text-align: center; opacity: 0; }
+#verdict .k { font-family: Code; font-size: 12px; letter-spacing: .5em; color: #7dd3fc; }
+#verdict .big { position: relative; display: inline-block; margin-top: 14px; font-family: Display; font-size: 92px; letter-spacing: .02em; line-height: 1;
+  background: linear-gradient(90deg, #f0abfc, #f472b6 30%, #a78bfa 60%, #22d3ee); -webkit-background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 28px rgba(244,114,182,.45)); }
+#verdict .big span { position: absolute; inset: 0; -webkit-background-clip: text; color: transparent; mix-blend-mode: screen; }
+#verdict .big .r { background: linear-gradient(#ff2d6f, #ff2d6f); -webkit-background-clip: text; }
+#verdict .big .c { background: linear-gradient(#22d3ee, #22d3ee); -webkit-background-clip: text; }
+#verdict .facts { margin-top: 22px; font-size: 15px; color: #c4cada; letter-spacing: .02em; }
+#verdict .facts b { color: #fff; }
+#outro { position: absolute; bottom: 52px; width: 100%; text-align: center; opacity: 0; }
+#outro .tag { font-family: Display; font-size: 28px; }
+#outro .url { margin-top: 12px; font-family: Code; font-size: 12.5px; letter-spacing: .14em; color: #8b93a7; }
+#outro .url b { color: #5eead4; font-weight: 400; }
+</style></head>
+<body><div id="stage">
+  <div id="grid"></div><div id="noise"></div>
+  <div class="hud" style="left:34px;top:16px">SELFDOX // LINK ANALYSIS</div>
+  <div class="hud" style="right:34px;top:16px" id="clock">T+00.00</div>
+  <div id="title">Two accounts. <b>Two names.</b></div>
+  <div id="sub">Different emails, no shared commits. Anonymous, right?</div>
+  <div class="panel" id="left"></div>
+  <div class="panel" id="right"></div>
+  <div id="trail"></div><div id="scan"></div>
+  <svg id="links" width="960" height="540"><defs>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="378" y1="0" x2="582" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#f472b6"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="960" height="540"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs></svg>
+  <div id="meter">MATCHES <i></i><i></i><i></i><i></i> <span id="count">0/4</span></div>
+  <div id="term"><span class="p">$</span> <span id="cmd"></span><span id="caret">▌</span> <span class="ok" id="done"></span></div>
+  <div id="veil"></div>
+  <div id="verdict"><div class="k">VERDICT</div>
+    <div class="big">SAME PERSON<span class="r">SAME PERSON</span><span class="c">SAME PERSON</span></div>
+    <div class="facts" id="facts"></div></div>
+  <div id="outro"><div class="tag">Dox yourself before someone else does.</div>
+    <div class="url"><b>github.com/kumimodev/selfdox</b> &nbsp;·&nbsp; free &amp; open source &nbsp;·&nbsp; runs on your machine</div></div>
+</div>
+<script>
+const DATA = DATA_JSON;
+const CMD = "selfdox audit portfolio secret-blog";
+const GLYPHS = "ABCDEF0123456789/#*@%&$+=<>";
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const rowsOf = {};
+
+function panel(id, side) {
+  const p = DATA.panels[side], el = $(id);
+  el.innerHTML = `<div class="head"><div class="avatar">${p.initials}</div><div><div class="repo">${p.repo}</div>
+    <div class="who">by ${p.who}</div></div><div class="badge ${side ? "anon" : "real"}">${side ? "ANONYMOUS" : "REAL NAME"}</div></div>` +
+    p.rows.map((r, i) => `<div class="row" id="${id}${i}"><div class="file">${r.file}</div><div class="val"></div></div>`).join("");
+  rowsOf[id] = p.rows;
+}
+panel("left", 0); panel("right", 1);
+
+// Curved beams between matching rows, with a label chip on each.
+const svg = $("links"), NS = "http://www.w3.org/2000/svg", beams = [];
+DATA.links.forEach((label, i) => {
+  const a = $("left" + i).getBoundingClientRect(), b = $("right" + i).getBoundingClientRect();
+  const y1 = a.top + a.height / 2 + 6, y2 = b.top + b.height / 2 + 6, x1 = a.right - 6, x2 = b.left + 6;
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", `M${x1},${y1} C${x1 + 60},${y1} ${x2 - 60},${y2} ${x2},${y2}`);
+  path.setAttribute("stroke", "url(#beam)"); path.setAttribute("stroke-width", "2.2"); path.setAttribute("fill", "none");
+  path.setAttribute("filter", "url(#glow)"); path.setAttribute("stroke-linecap", "round");
+  const len = path.getTotalLength();
+  path.style.strokeDasharray = len; path.style.strokeDashoffset = len;
+  svg.appendChild(path);
+  const dot = document.createElementNS(NS, "circle");
+  dot.setAttribute("r", "3.2"); dot.setAttribute("fill", "#fff"); dot.setAttribute("filter", "url(#glow)"); dot.style.opacity = 0;
+  svg.appendChild(dot);
+  const ends = [x1, x2].map((x, k) => { const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", x); c.setAttribute("cy", k ? y2 : y1); c.setAttribute("r", "3.5"); c.setAttribute("fill", k ? "#a78bfa" : "#22d3ee");
+    c.setAttribute("filter", "url(#glow)"); c.style.opacity = 0; svg.appendChild(c); return c; });
+  const chip = document.createElement("div"); chip.className = "chip"; chip.textContent = label;
+  chip.style.left = "480px"; chip.style.top = (y1 + y2) / 2 - 16 + "px"; $("stage").insertBefore(chip, $("veil"));
+  beams.push({ path, len, dot, ends, chip });
+});
+
+function scramble(text, p, seed) {
+  // Reveal left to right; unrevealed characters cycle through glyphs (deterministic for a given time).
+  const n = Math.floor(text.length * p);
+  return text.split("").map((ch, i) => i < n || ch === " " ? ch : GLYPHS[(i * 7 + seed * 13) % GLYPHS.length]).join("");
+}
+
+window.render = (t) => {
+  $("clock").textContent = "T+" + t.toFixed(2).padStart(5, "0");
+  for (const [k, id] of [[0, "left"], [1, "right"]]) {
+    const e = ease((t - 0.15 - k * 0.2) / 0.7);
+    $(id).style.opacity = e; $(id).style.transform = `translateY(${(1 - e) * 26}px) scale(${0.97 + 0.03 * e})`;
+  }
+  $("title").style.opacity = ease(t / 0.6); $("sub").style.opacity = ease((t - 0.3) / 0.6);
+  // Typing the command.
+  const typed = Math.floor(Math.max(0, (t - 0.8) * 34));
+  $("cmd").textContent = CMD.slice(0, typed);
+  $("caret").style.opacity = t < 2.4 ? (Math.floor(t * 3) % 2 ? 0 : 1) : 0;
+  $("done").textContent = t > 7.6 ? "✓ " + DATA.links.length + " strong links" : "";
+  // The scan sweeps down both panels.
+  const s = clamp((t - 2.2) / 2.6), y = 160 + s * 270, on = t > 2.2 && t < 5.0;
+  for (const el of [$("scan"), $("trail")]) { el.style.opacity = on ? 1 : 0; }
+  $("scan").style.top = y + "px"; $("trail").style.top = y - 70 + "px";
+  // Rows decrypt as the scan passes them.
+  for (const id of ["left", "right"]) {
+    rowsOf[id].forEach((r, i) => {
+      const row = $(id + i), at = 2.5 + i * 0.6 + (id === "right" ? 0.08 : 0);
+      const p = clamp((t - at) / 0.55);
+      row.classList.toggle("on", p > 0);
+      row.querySelector(".val").textContent = p > 0 ? scramble(r.value, p, Math.floor(t * 20) + i) : r.value.replace(/[^ ]/g, "·");
+    });
+  }
+  // Beams draw one after another, a spark runs along each.
+  let matched = 0;
+  beams.forEach((b, i) => {
+    const at = 5.2 + i * 0.55, p = ease((t - at) / 0.6);
+    b.path.style.strokeDashoffset = b.len * (1 - p);
+    b.ends.forEach((c, k) => c.style.opacity = p > (k ? 0.95 : 0.01) ? 1 : 0);
+    const run = ((t - at) / 1.1) % 1;
+    if (p > 0) { const pt = b.path.getPointAtLength(b.len * (p < 1 ? p : run)); b.dot.setAttribute("cx", pt.x); b.dot.setAttribute("cy", pt.y); }
+    b.dot.style.opacity = p > 0 && t < 8.4 ? 1 : 0;
+    b.chip.style.opacity = ease((t - at - 0.45) / 0.3);
+    if (p >= 1) matched++;
+  });
+  $("meter").style.opacity = ease((t - 5.0) / 0.4);
+  document.querySelectorAll("#meter i").forEach((el, i) => el.classList.toggle("on", i < matched));
+  $("count").textContent = matched + "/" + DATA.links.length;
+  // Verdict.
+  const v = ease((t - 8.6) / 0.6);
+  $("veil").style.opacity = v;
+  $("verdict").style.opacity = ease((t - 8.8) / 0.25);
+  const zoom = 1.6 - 0.6 * ease((t - 8.8) / 0.45);
+  $("verdict").style.transform = `scale(${zoom})`;
+  const g = t > 8.8 && t < 9.6 ? Math.sin(t * 70) * 5 * (1 - (t - 8.8) / 0.8) : 0;
+  document.querySelector(".big .r").style.transform = `translate(${g}px, 0)`;
+  document.querySelector(".big .c").style.transform = `translate(${-g}px, 0)`;
+  document.querySelectorAll(".big span").forEach((el) => el.style.opacity = Math.abs(g) > 0.3 ? 0.8 : 0);
+  $("facts").innerHTML = DATA.facts;
+  $("facts").style.opacity = ease((t - 9.5) / 0.5);
+  $("outro").style.opacity = ease((t - 10.1) / 0.6);
+};
+render(0);
+</script></body></html>

@@ -1,37 +1,26 @@
 <div align="center">
 
-<img src="docs/logo.svg" width="72" height="72" alt="">
+<img src="docs/banner.png" width="100%" alt="selfdox. Dox yourself before someone else does. See what a stranger can learn from your code, photos and commits. Then fix it.">
 
-# selfdox
+<a href="https://github.com/kumimodev/selfdox/actions/workflows/ci.yml"><img src="https://github.com/kumimodev/selfdox/actions/workflows/ci.yml/badge.svg" alt="Tests"></a> <img src="docs/badges/license.svg" alt="License: MIT"> <img src="docs/badges/python.svg" alt="Python 3.11+"> <img src="docs/badges/telemetry.svg" alt="Telemetry: none"> <img src="docs/badges/offline.svg" alt="Runs on your computer">
 
-### Dox yourself before someone else does.
-
-See what a stranger can learn about you from your code, photos and commits,<br>
-including the habits that link your anonymous project to your real name. Then fix it.
-
-<img src="docs/badges/license.svg" alt="License: MIT"> <img src="docs/badges/python.svg" alt="Python 3.11+"> <img src="docs/badges/telemetry.svg" alt="Telemetry: none"> <img src="docs/badges/offline.svg" alt="Runs on your computer">
-
-[Try it](#try-it) · [What it finds](#what-it-finds) · [Habits](#even-with-no-shared-detail-your-habits-link-you) ·
-[The dossier](#the-dossier) · [Stay anonymous](#keep-an-anonymous-project-anonymous) · [Docs](#more)
+**[Try it](#try-it)** · [What it finds](#what-it-finds) · [Linked accounts](#can-your-projects-be-linked) ·
+[The dossier](#the-dossier) · [Stay anonymous](#keep-an-anonymous-project-anonymous) · [Compare](#how-it-fits-with-other-tools)
 
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.svg">
-  <img alt="Map of two repositories with different names and emails, joined by the same computer username and by commits made minutes apart" src="docs/map-light.svg" width="100%">
-</picture>
+<p align="center"><img src="docs/demo.gif" width="100%" alt="Two made-up GitHub projects, one under a real name and one anonymous. selfdox finds the same computer login, the same SSH key, the same analytics account and commits minutes apart, and decides: same person"></p>
 
-<p align="center"><sub>Two made-up repositories with different names and emails. The "anonymous" blog has the
-author's home folder in one line, and its commits keep landing minutes after hers.</sub></p>
-
-## Why
+<p align="center"><sub>Two made-up accounts with different names and emails. The four links are real selfdox output on them.</sub></p>
 
 Removing your name is not enough. People get linked to their anonymous accounts by a home folder in a script, the GPS
-position in a photo, a Wi-Fi name, or simply by committing to both projects within the same few minutes.
+position in a photo, a Wi-Fi name, the same analytics ID, or simply by committing to both projects within the same
+few minutes. **selfdox finds those traces before someone else does, shows what they add up to, and helps you remove
+them.**
 
 | 🔎 **Find** | 🔗 **Link** | 🧹 **Fix** |
 |---|---|---|
-| Secrets, your username, machine names, home network, GPS in photos, ID numbers, and everything in your *old* commits | What ties your projects together: shared details, and habits such as commit timing, copied text and writing quirks | Safe replacements, metadata stripped from photos and documents, a cleanup plan for old commits, and hooks that stop the next leak |
+| Secrets, your username, machine names, home network, GPS in photos, ID numbers, and everything in your *old* commits | What ties your projects together: shared details and keys, and habits such as commit timing, copied text and writing quirks | Safe replacements, metadata stripped from photos and documents, a cleanup plan for old commits, and hooks that stop the next leak |
 
 Everything runs on your computer. Nothing is uploaded, and there is no telemetry.
 
@@ -42,21 +31,32 @@ uvx --from git+https://github.com/kumimodev/selfdox selfdox audit
 ```
 
 Or install it with `pipx install git+https://github.com/kumimodev/selfdox` and run `selfdox` inside any repository.
-It needs Python 3.11+ and git. There is nothing to configure: it learns your username, computer name and network by
-itself.
+It needs Python 3.11+ and git, on Linux, macOS or Windows. There is nothing to configure: it learns your username,
+computer name and network by itself.
 
-It works on single files too. `selfdox holiday.jpg cv.pdf` shows what they give away, and
+You get a privacy grade, every leak with the line it is on, and the dossier: what a stranger could write about you.
+
+```bash
+selfdox audit ~/code/portfolio ~/code/secret-blog   # can these two be linked?
+selfdox fix --write                                 # clean it up (originals are backed up)
+selfdox install-hook --global                       # stop the next leak in every repository
+```
+
+It works on single files too: `selfdox holiday.jpg cv.pdf` shows what they give away, and
 `selfdox fix holiday.jpg --write` removes the hidden location and author details. The picture stays the same.
 
-<p align="center"><img src="docs/demo.gif" width="100%" alt="Two made-up GitHub projects, one under a real name and one anonymous. selfdox finds the same computer login, the same SSH key, the same analytics account and commits minutes apart, and stamps them: same person"></p>
-
 <details>
-<summary><b>See the full terminal output</b></summary>
+<summary><b>See the full terminal output of the demo</b></summary>
 
 ![Terminal output of selfdox audit on the two made-up repositories](docs/demo.svg)
 </details>
 
 ## What it finds
+
+<p align="center"><img src="docs/features.png" width="100%" alt="Twelve kinds of trace: you, where you are, when you sleep, who you are, your keys, your accounts, your network, where you work, your habits, your secrets, your past, and your users"></p>
+
+<details>
+<summary><b>Every check, with examples</b></summary>
 
 | | Examples |
 |---|---|
@@ -72,6 +72,8 @@ It works on single files too. `selfdox holiday.jpg cv.pdf` shows what they give 
 | **Your past** | All of the above in *deleted* files, because old commits stay public, and in commit messages, where pasted error output shows your home folder. Each one says whether it was already pushed, and since when |
 | **Your users** | Code that will leak once it runs: emails and passwords written to logs, stack traces sent to visitors, debug mode left on, Firebase databases and storage buckets open to everyone, folder listings, session recording and trackers. Also your keys built into Docker images or shown in public build logs |
 
+</details>
+
 Secrets are always masked in the output, and photo positions are rounded. [The full list](docs/detectors.md).
 
 ## Can your projects be linked?
@@ -81,6 +83,11 @@ Give it several repositories and it looks for what connects them:
 ```bash
 selfdox audit ~/code/work-portfolio ~/code/anonymous-blog
 ```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/map-dark.svg">
+  <img alt="Map of two repositories with different names and emails, joined by the same SSH key, the same Google Analytics account, the same computer username and commits made minutes apart" src="docs/map-light.svg" width="100%">
+</picture>
 
 It compares emails, names, GitHub account IDs (which survive a username change), computer usernames, machine names,
 tailnets, Wi-Fi networks, camera serial numbers, document, licence and package authors, public profiles, analytics
@@ -128,10 +135,10 @@ found.
 
 Every audit ends with what a stranger could write about you, in plain sentences, each with the files it came from:
 
-<picture>
+<p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dossier-dark.png">
-  <img alt="The dossier for the made-up author: her names, emails, her own domain, her employer from a lock file, rough location, time zone, a trip to Japan, sleeping hours, computer username, Tailscale network, and why both projects are hers" src="docs/dossier-light.png" width="100%">
-</picture>
+  <img alt="The dossier for the made-up author: her names, emails, her own domain, her employer from a lock file, rough location, time zone, a trip to Japan, sleeping hours, computer username, machine, Tailscale network, SSH key, analytics account, and why both projects are hers" src="docs/dossier-light.png" width="85%">
+</picture></p>
 
 The HTML report (`selfdox audit --html report.html`) has a **Hide details** button that blurs every value, so you
 can share a screenshot without sharing yourself.
@@ -295,8 +302,8 @@ Everything else reads files you already have. It is for checking yourself.
 please [open an issue](https://github.com/kumimodev/selfdox/issues/new?template=false-alarm.yml): false alarms are
 bugs.
 
-**Which systems does it run on?** Anywhere with Python 3.11+ and git. It is tested on Linux. macOS and Windows support
-is new, so please report problems.
+**Which systems does it run on?** Anywhere with Python 3.11+ and git. Every change is tested on Linux, macOS and
+Windows with Python 3.11, 3.12 and 3.13.
 
 **Is a clean result a guarantee?** No. It does not read text inside pictures, recognise faces or analyse writing style
 in depth, and it cannot take back what was already copied. It finds the common, avoidable leaks.
