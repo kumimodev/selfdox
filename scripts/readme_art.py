@@ -1,4 +1,5 @@
-"""Draw the README banner and feature cards (docs/banner.png, docs/features.png) from scripts/readme_art.html.
+"""Draw the README banner and feature cards (docs/banner.png, docs/features.png) and the link preview card
+(docs/social-preview.png, uploaded in GitHub under Settings > Social preview) from scripts/readme_art.html.
 
 Usage: python scripts/readme_art.py   (needs Playwright with Chromium; fonts as in scripts/demo_gif.py)
 """
@@ -32,7 +33,11 @@ def main() -> None:
             tab = browser.new_page(viewport={"width": 1000, "height": 600}, device_scale_factor=2)
             tab.goto(page_file.as_uri())
             tab.wait_for_function("document.fonts.status === 'loaded'")
-            for scene, name in (("banner", "banner.png"), ("cards", "features.png")):
+            for scene, name, scale in (("banner", "banner.png", 2), ("cards", "features.png", 2), ("social", "social-preview.png", 1)):
+                if scale == 1:
+                    tab = browser.new_page(viewport={"width": 1280, "height": 640})
+                    tab.goto(page_file.as_uri())
+                    tab.wait_for_function("document.fonts.status === 'loaded'")
                 tab.evaluate(f"show('{scene}')")
                 out = ROOT / "docs" / name
                 tab.locator(f"#{scene}").screenshot(path=str(out), omit_background=True)

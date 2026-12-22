@@ -59,6 +59,18 @@ body { background: transparent; font-family: Body, sans-serif; color: #e8ecf4; }
 .k { --a: rgba(244,114,182,.8); --b: rgba(34,211,238,.45); --g: rgba(244,114,182,.28); }
 .foot { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-family: Code; font-size: 11.5px; letter-spacing: .16em; color: #7c86a0; }
 .foot b { color: #67e8f9; font-weight: 400; }
+
+/* Social preview card (GitHub: Settings > Social preview) */
+#social { width: 1280px; height: 640px; border-radius: 0;
+  background: radial-gradient(900px 480px at 6% -14%, rgba(124, 58, 237, .42), transparent 70%),
+    radial-gradient(820px 500px at 104% 118%, rgba(6, 182, 212, .34), transparent 70%),
+    radial-gradient(520px 280px at 58% 42%, rgba(236, 72, 153, .10), transparent 70%), #05060c; }
+#social .mark { position: absolute; left: 96px; top: 150px; width: 176px; height: 176px; }
+#social h1 { position: absolute; left: 316px; top: 150px; font-family: Display; font-weight: 400; font-size: 132px; line-height: 1; }
+#social .tag { position: absolute; left: 322px; top: 300px; font-family: Display; font-size: 36px; }
+#social .sub { position: absolute; left: 324px; top: 358px; font-size: 21px; color: #8e97ab; width: 820px; line-height: 1.45; }
+#social .row { position: absolute; left: 96px; bottom: 70px; display: flex; gap: 12px; }
+#social .chip { font-size: 13px; padding: 9px 15px; }
 </style></head>
 <body>
 
@@ -71,11 +83,13 @@ body { background: transparent; font-family: Body, sans-serif; color: #e8ecf4; }
       <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset=".5" stop-color="#c4b5fd"/><stop offset="1" stop-color="#f472b6"/></linearGradient>
       <filter id="bloom" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs>
+    <g id="markart">
     <circle cx="72" cy="72" r="62" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
     <circle cx="72" cy="72" r="62" fill="none" stroke="url(#ring)" stroke-width="1.5" stroke-dasharray="4 10" opacity=".8"/>
     <circle cx="72" cy="72" r="44" fill="none" stroke="url(#ring)" stroke-width="7" filter="url(#bloom)"/>
     <circle cx="72" cy="72" r="13" fill="url(#ring)" filter="url(#bloom)"/>
     <path d="M72 2v18M72 124v18M2 72h18M124 72h18" stroke="#67e8f9" stroke-width="2" opacity=".7"/>
+    </g>
   </svg>
   <h1 class="grad">selfdox</h1>
   <div class="tag">Dox yourself before someone else does.</div>
@@ -85,6 +99,22 @@ body { background: transparent; font-family: Body, sans-serif; color: #e8ecf4; }
     <div class="chip v"><b>◆</b> LINKS YOUR ACCOUNTS</div>
     <div class="chip p"><b>◆</b> WRITES YOUR DOSSIER</div>
     <div class="chip"><b>◆</b> BLOCKS THE NEXT LEAK</div>
+  </div>
+</div>
+
+<div class="scene" id="social">
+  <div class="grid"></div><div class="lines"></div>
+  <div class="hud" style="left:96px;top:56px;font-size:14px">SELFDOX // PRIVACY SELF-AUDIT</div>
+  <div class="hud" style="right:96px;top:56px;font-size:14px">GITHUB.COM/KUMIMODEV/SELFDOX</div>
+  <svg class="mark" viewBox="0 0 144 144" id="mark2"></svg>
+  <h1 class="grad">selfdox</h1>
+  <div class="tag">Dox yourself before someone else does.</div>
+  <div class="sub">See what a stranger can learn from your code, photos and commits, including what links your anonymous project to your real name. Then fix it.</div>
+  <div class="row">
+    <div class="chip"><b>◆</b> SECRETS · PATHS · GPS</div>
+    <div class="chip v"><b>◆</b> LINKS YOUR ACCOUNTS</div>
+    <div class="chip p"><b>◆</b> WRITES YOUR DOSSIER</div>
+    <div class="chip"><b>◆</b> FREE · OPEN SOURCE · OFFLINE</div>
   </div>
 </div>
 
@@ -127,6 +157,10 @@ const CARDS = [
 document.getElementById("deck").innerHTML = CARDS.map(([tone, icon, title, text], i) =>
   `<div class="card ${tone}"><div class="n">${String(i + 1).padStart(2, "0")}</div><div class="ico"><svg viewBox="0 0 24 24">${I[icon]}</svg></div>
    <h3>${title}</h3><p>${text}</p></div>`).join("");
+// The preview card gets its own copy of the mark (gradients inside a hidden scene do not paint).
+document.getElementById("mark2").innerHTML = document.querySelector("#banner .mark").innerHTML
+  .replaceAll('id="ring"', 'id="ring2"').replaceAll("url(#ring)", "url(#ring2)")
+  .replaceAll('id="bloom"', 'id="bloom2"').replaceAll("url(#bloom)", "url(#bloom2)").replace('id="markart"', "");
 window.show = (id) => { document.querySelectorAll(".scene").forEach((s) => s.classList.toggle("show", s.id === id)); };
 </script>
 </body></html>
