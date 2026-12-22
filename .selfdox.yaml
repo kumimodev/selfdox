@@ -7,6 +7,7 @@ general:
     - "custom-rules.example.yaml"
     - "custom-rules.yaml"          # removed in v3, still in history
     - "scripts/demo.py"
+    - "scripts/demo_gif.py"        # draws the same invented example projects as the README GIF
     - "scripts/build_site.py"      # writes the same invented example files for the web demo
     - "src/selfdox/config.py"
     - "src/selfdox/rules_engine.py"

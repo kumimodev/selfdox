@@ -48,7 +48,7 @@ itself.
 It works on single files too. `selfdox holiday.jpg cv.pdf` shows what they give away, and
 `selfdox fix holiday.jpg --write` removes the hidden location and author details. The picture stays the same.
 
-<p align="center"><img src="docs/demo.gif" width="100%" alt="selfdox audit on two made-up repositories writes what a stranger could say about their owner, ending with: owns both portfolio and secret-blog"></p>
+<p align="center"><img src="docs/demo.gif" width="100%" alt="Two made-up GitHub projects, one under a real name and one anonymous. selfdox finds the same computer login, the same SSH key, the same analytics account and commits minutes apart, and stamps them: same person"></p>
 
 <details>
 <summary><b>See the full terminal output</b></summary>

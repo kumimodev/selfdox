@@ -6,6 +6,7 @@ BENIGN-TEST-MOCK: every person, address, photo position and token below is made 
 
 from __future__ import annotations
 
+import base64
 import html
 import os
 import random
@@ -51,6 +52,10 @@ def build(base: Path) -> None:
     # Started on her work laptop, so the lock file records her employer's package server (a reserved .example name).
     (work / "package-lock.json").write_text('{\n  "packages": {\n    "node_modules/leaflet": {\n      "resolved": '
                                             '"https://npm.northwind.example/leaflet/-/leaflet-1.9.4.tgz"\n    }\n  }\n}\n')
+    # Things shared on purpose that still belong to one person: an SSH key (made-up bytes) and an analytics account.
+    key = "ssh-ed25519 " + base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(101, 133))).decode()
+    (work / "authorized_keys").write_text(f"{key} mquill@quills-mbp\n")
+    (work / "_config.yml").write_text("title: Marjorie Quill\ngoogle_analytics: UA-48211673-1\n")
     commit(work, "site", evenings[0])
     for i, t in enumerate(evenings[1:]):
         (work / "log.md").write_text(f"update {i}\n")
@@ -62,6 +67,8 @@ def build(base: Path) -> None:
     (anon / "backup.sh").write_text("tar czf /home/mquill/backup.tgz .\nscp backup.tgz nas.tail1a2b3c.ts.net:\n")
     (anon / "my-desk.jpg").write_bytes(jpeg_with_gps((48, 51, 29), (2, 17, 40)))
     (anon / "about.md").write_text("Anonymous notes. I write small tools when the coffee runs out.\n")
+    (anon / "cloud-init.yaml").write_text(f"users:\n  - name: owl\n    ssh_authorized_keys:\n      - {key}\n")
+    (anon / "_config.yml").write_text("title: Night Owl\ngoogle_analytics: UA-48211673-2\n")
     commit(anon, "clean up", evenings[2] + 420)
     for i, t in enumerate(evenings[3::2]):
         (anon / "posts.md").write_text(f"post {i}\n")
