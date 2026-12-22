@@ -380,7 +380,7 @@ def _next_commit_uses_personal_email(paths: Sequence[Path]) -> bool:
 
     personal = {d.lower() for d in DEFAULT_CONFIG.get("git_identity", {}).get("personal_email_domains") or []}
     for path in paths:
-        proc = subprocess.run(["git", "-C", str(path), "config", "user.email"], capture_output=True, text=True, check=False)
+        proc = subprocess.run(["git", "-C", str(path), "config", "user.email"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         domain = proc.stdout.strip().lower().rpartition("@")[2]
         if domain in personal:
             return True
@@ -393,7 +393,7 @@ def _hooks_installed(paths: Sequence[Path]) -> bool:
     for path in paths:
         for kind in ("pre-commit", "commit-msg"):  # hooks installed before the message check lack commit-msg
             proc = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-path", f"hooks/{kind}"],
-                                  capture_output=True, text=True, check=False)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
             if proc.returncode != 0:
                 return True  # not a repository: hooks do not apply
             hook = Path(proc.stdout.strip())

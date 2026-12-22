@@ -73,7 +73,8 @@ def test_projects_not_kept_apart_are_not_checked(tmp_path: Path, monkeypatch: py
 
 
 def test_the_list_is_private(pair: tuple[Path, Path]) -> None:
-    assert oct(apart.config_path().stat().st_mode)[-3:] == "600"
+    if os.name != "nt":  # Windows has no POSIX permissions
+        assert oct(apart.config_path().stat().st_mode)[-3:] == "600"
     assert len(apart.load()) == 1
 
 

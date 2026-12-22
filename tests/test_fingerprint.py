@@ -165,7 +165,7 @@ def test_languages_from_commits_and_comments(tmp_path) -> None:
     git(repo, "config", "user.name", "Me")
     git(repo, "config", "user.email", "me@example.dev")
     (repo / "app.py").write_text("# arreglar el error cuando no hay usuario\nx = 1\n")
-    (repo / "README.zh-CN.md").write_text("这是一个用于测试的翻译文件内容\n" * 20)
+    (repo / "README.zh-CN.md").write_text("这是一个用于测试的翻译文件内容\n" * 20, encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "first", when=START)
     for i, msg in enumerate(["corregir el error de la página cuando no hay datos", "añadir la lista de usuarios para el panel",
@@ -208,7 +208,7 @@ def test_file_names_in_chinese_or_with_accents_are_read(tmp_path: Path) -> None:
     git(repo, "init", "-q")
     git(repo, "config", "user.name", "Me")
     git(repo, "config", "user.email", "me@example.dev")
-    (repo / "游戏.py").write_text("# 修复登录页面的错误问题\n" * 20 + "x = 1\n")
+    (repo / "游戏.py").write_text("# 修复登录页面的错误问题\n" * 20 + "x = 1\n", encoding="utf-8")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "first", when=START)
     fp = fingerprint.collect(repo, {"me@example.dev"})

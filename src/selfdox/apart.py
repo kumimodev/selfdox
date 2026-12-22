@@ -65,7 +65,7 @@ def others(repo: Path) -> list[Path]:
 
 def _git(repo: Path, *args: str) -> str:
     try:
-        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace",
+        proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               check=False, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ""

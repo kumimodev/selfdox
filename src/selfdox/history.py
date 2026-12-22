@@ -131,13 +131,13 @@ def mark_pushed(repo_root: Path, findings: list[Finding]) -> None:
         return
     git = ["git", "-C", str(repo_root)]
     dates = subprocess.run([*git, "show", "-s", "--no-show-signature", "--format=%H %cs", *shas],
-                           capture_output=True, text=True, check=False).stdout.split()
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", check=False).stdout.split()
     when = dict(zip(dates[0::2], dates[1::2], strict=False))
     remotes = subprocess.run([*git, "for-each-ref", "--format=%(objectname)", "refs/remotes"],
-                             capture_output=True, text=True, check=False).stdout.split()
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", check=False).stdout.split()
     public: set[str] | None = None
     if remotes:
-        public = set(subprocess.run([*git, "rev-list", "--remotes"], capture_output=True, text=True,
+        public = set(subprocess.run([*git, "rev-list", "--remotes"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                     check=False).stdout.split())
     for f in findings:
         sha = str(f.metadata.get("commit") or "")

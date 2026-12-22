@@ -130,7 +130,7 @@ def run_archive_scan(
     else:
         cmd.append("--no-verification")  # verification would send candidates to third-party APIs
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     except OSError as exc:
         return [], 0, "skipped", f"trufflehog archive scan skipped: {exc}"
     if proc.returncode not in (0, 183):
@@ -161,7 +161,7 @@ def run_history_scan(
     else:
         cmd.append("--no-verification")  # verification would send candidates to third-party APIs
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     except OSError as exc:
         return [], 0, "skipped", f"trufflehog history scan skipped: {exc}"
     if proc.returncode not in (0, 183):

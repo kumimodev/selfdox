@@ -68,12 +68,12 @@ _WEAK_KINDS = {"workplace", "worktool", "employer", "tzname"}  # many people sha
 def _git_people(repo: Path) -> list[tuple[str, str, str]]:
     proc = subprocess.run(
         ["git", "-C", str(repo), "log", "--all", "--format=%an%x1f%ae%x1f%ad%n%cn%x1f%ce%x1f%cd", "--date=format:%z %H %u %Y-%m-%d"],
-        capture_output=True, text=True, errors="replace", check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     rows = [line.split("\x1f") for line in proc.stdout.splitlines()]
     tags = subprocess.run(
         ["git", "-C", str(repo), "for-each-ref", "--format=%(objecttype)%1f%(taggername)%1f%(taggeremail:trim)%1f%(taggerdate:format:%z %H %u %Y-%m-%d)",
-         "refs/tags"], capture_output=True, text=True, errors="replace", check=False,
+         "refs/tags"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     ).stdout.replace("%1f", "\x1f")
     rows += [r[1:] for r in (line.split("\x1f") for line in tags.splitlines()) if len(r) == 4 and r[0] == "tag" and r[2]]
     return [(r[0].strip(), r[1].strip(), r[2].strip()) for r in rows if len(r) == 3]
@@ -86,7 +86,7 @@ def _only_yours(repo: Path, people: list[tuple[str, str, str]]) -> tuple[list[tu
         return people, 0
     me = set()
     for key in ("user.email", "user.name"):
-        proc = subprocess.run(["git", "-C", str(repo), "config", key], capture_output=True, text=True, check=False)
+        proc = subprocess.run(["git", "-C", str(repo), "config", key], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.stdout.strip():
             me.add(proc.stdout.strip().lower())
     mine = [p for p in people if p[0].lower() in me or p[1].lower() in me]
@@ -211,11 +211,11 @@ def collect(name: str, path: Path, result: ScanResult) -> RepoExposure:
                 repo.office[int(weekday) <= 5 and 9 <= int(hour) < 18] += 1
     # -z: without it git quotes names with accents, Chinese characters or tabs, and they would never match.
     untracked = set(subprocess.run(["git", "-C", str(path), "ls-files", "-z", "--others", "--exclude-standard"],
-                                   capture_output=True, text=True, errors="replace", check=False).stdout.split("\0"))
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", check=False).stdout.split("\0"))
     for f in result.findings:
         if f.file_path in untracked:
             f.metadata["untracked"] = True
-    tracked = subprocess.run(["git", "-C", str(path), "ls-files", "-z"], capture_output=True, text=True,
+    tracked = subprocess.run(["git", "-C", str(path), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", check=False).stdout.split("\0")
     repo.facts["gadget"], repo.facts["ui_language"] = filename_clues.clues(tracked)
     mine = {email.lower() for _, email, _ in people if email}

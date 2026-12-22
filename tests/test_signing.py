@@ -107,9 +107,11 @@ def test_a_published_pgp_key_links_to_commits_it_signed(tmp_path: Path) -> None:
     home = tmp_path / "gnupg"
     home.mkdir(mode=0o700)
     env = {**os.environ, "GNUPGHOME": str(home)}
-    subprocess.run(["gpg", "-q", "--batch", "--passphrase", "", "--quick-gen-key",
-                    "Marjorie Quill <marjorie@quill.example.dev>", "ed25519", "sign", "never"],
-                   check=True, env=env, capture_output=True)  # throwaway key, made for this test
+    made = subprocess.run(["gpg", "-q", "--batch", "--passphrase", "", "--quick-gen-key",
+                           "Marjorie Quill <marjorie@quill.example.dev>", "ed25519", "sign", "never"],
+                          check=False, env=env, capture_output=True)  # throwaway key, made for this test
+    if made.returncode != 0:
+        pytest.skip("this machine's gpg cannot make a throwaway key")
     block = subprocess.run(["gpg", "--armor", "--export"], check=True, env=env, capture_output=True, text=True).stdout
     found = CustomRulesEngine(load_config(private_config="none", detect_self=False)).scan_bytes(
         "README.md", f"# Keys\n\n{block}".encode())[0]

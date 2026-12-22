@@ -47,7 +47,7 @@ def _read_commits(repo_root: Path, max_commits: int, rev_range: str | list[str] 
     else:
         cmd.append("--all")  # every branch: `git push --all` publishes them too
     cmd.append("--")
-    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if proc.returncode != 0:
         return None
     commits: list[_Commit] = []
@@ -68,7 +68,7 @@ def _read_tags(repo_root: Path) -> list[_Commit]:
     """Annotated tags carry their own name and email (the tagger), separate from any commit."""
     fmt = _FIELD_SEP.join(["%(objecttype)", "%(objectname)", "%(taggername)", "%(taggeremail:trim)", "%(contents)"])
     proc = subprocess.run(["git", "-C", str(repo_root), "for-each-ref", f"--format={fmt}{_RECORD_SEP}", "refs/tags"],
-                          capture_output=True, text=True, errors="replace", check=False)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     tags = []
     for record in proc.stdout.split(_RECORD_SEP):
         parts = record.strip("\n").split(_FIELD_SEP)

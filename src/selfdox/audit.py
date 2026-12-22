@@ -16,7 +16,7 @@ def _current_branch(repo_root: Path) -> str:
     proc = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--abbrev-ref", "HEAD"],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
         check=False,
     )
     return proc.stdout.strip() if proc.returncode == 0 else "unknown"

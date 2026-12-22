@@ -63,6 +63,8 @@ def isolated_machine(tmp_path_factory, monkeypatch) -> None:
     """Results must not depend on who runs the tests, or on their private rules file."""
     from selfdox import whoami
 
-    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    home = str(tmp_path_factory.mktemp("home"))
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)  # Windows reads the home folder from here
     monkeypatch.delenv("SELFDOX_PRIVATE_CONFIG", raising=False)
     monkeypatch.setattr(whoami, "quick_identity", lambda: whoami.Identity())

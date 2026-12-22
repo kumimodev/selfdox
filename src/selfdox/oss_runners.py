@@ -122,7 +122,7 @@ class GitleaksRunner(OSSRunner):
                 "1",
             ]
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.returncode not in (0, 1):
             return [], f"gitleaks exited with code {proc.returncode}: {proc.stderr.strip()}"
 
@@ -157,7 +157,7 @@ def run_gitleaks_history(config: Config, repo_root: Path) -> tuple[list[Finding]
     proc = subprocess.run(
         ["gitleaks", "git", "--log-opts=--all", "--no-banner", "--report-format", "json",
          "--report-path", "-", "--exit-code", "0", str(repo_root)],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if proc.returncode != 0:
         return [], f"gitleaks history scan failed: {proc.stderr.strip()[-300:]}"
@@ -199,7 +199,7 @@ class TrufflehogRunner(OSSRunner):
         if cmd[-1] in ("--only-verified", "--no-update", "--json"):
             return [], None
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.returncode not in (0, 183):
             return [], f"trufflehog exited with code {proc.returncode}: {proc.stderr.strip()}"
 
@@ -264,7 +264,7 @@ class RuffRunner(OSSRunner):
             "--no-fix",
             *py_files,
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.returncode not in (0, 1):
             return [], f"ruff exited with code {proc.returncode}: {proc.stderr.strip()}"
 
@@ -323,7 +323,7 @@ class SemgrepRunner(OSSRunner):
             cmd.extend(["--config", str(cfg)])
         cmd.extend(targets)
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.returncode not in (0, 1):
             return [], f"semgrep exited with code {proc.returncode}: {proc.stderr.strip()}"
 
@@ -378,7 +378,7 @@ class BiomeRunner(OSSRunner):
             return [], None
 
         cmd = [self.binary, "check", "--reporter=json", *js_files]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
         if proc.returncode not in (0, 1):
             return [], f"biome exited with code {proc.returncode}: {proc.stderr.strip()}"
 

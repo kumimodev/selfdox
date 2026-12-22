@@ -41,7 +41,7 @@ def _hooks_dir(repo_root: Path) -> Path:
     """Ask git, so worktrees and core.hooksPath (husky and friends) are respected."""
     proc = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--git-path", "hooks"],
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"Not a git repository: {repo_root}")
@@ -131,7 +131,7 @@ exit 0
 
 
 def _global_hooks_path() -> str:
-    proc = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True, check=False)
+    proc = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     return proc.stdout.strip()
 
 

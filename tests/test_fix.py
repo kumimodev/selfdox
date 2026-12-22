@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import struct
 import zipfile
 import zlib
@@ -120,7 +121,8 @@ def test_originals_are_backed_up(temp_git_repo: TempGitRepo) -> None:
     (temp_git_repo.root / "sub/me.jpg").write_bytes(photo)  # never committed
     assert fix(temp_git_repo, "--write") == 0
     (saved,) = (Path.home() / ".cache/selfdox/backups").glob("*/sub/me.jpg")
-    assert saved.read_bytes() == photo and saved.parents[1].stat().st_mode & 0o077 == 0
+    assert saved.read_bytes() == photo
+    assert os.name == "nt" or saved.parents[1].stat().st_mode & 0o077 == 0  # Windows has no POSIX permissions
 
 
 def test_history_plan_for_git_filter_repo(temp_git_repo: TempGitRepo, tmp_path: Path, capsys) -> None:
@@ -136,7 +138,7 @@ def test_history_plan_for_git_filter_repo(temp_git_repo: TempGitRepo, tmp_path: 
     out = tmp_path / "plan.txt"
     assert fix(repo, "--history", str(out)) == 1
     assert out.read_text() == "nas.tail1a2b3c.ts.net==>server1.example.ts.net\n"
-    assert out.stat().st_mode & 0o077 == 0
+    assert os.name == "nt" or out.stat().st_mode & 0o077 == 0
     assert "--invert-paths --path me.jpg" in capsys.readouterr().out
 
 
@@ -216,6 +218,7 @@ def test_next_steps_warn_about_the_email_the_next_commit_will_use(temp_git_repo:
 
 def test_single_photo_check_and_fix(tmp_path, capsys, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     photo = tmp_path / "holiday.jpg"
     photo.write_bytes(jpeg_with_gps((48, 51, 29), (2, 17, 40)))
     assert main([str(photo), "--no-self", "--private-config", "none"]) == 1

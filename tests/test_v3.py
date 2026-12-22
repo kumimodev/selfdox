@@ -367,7 +367,7 @@ def test_init_writes_a_private_file_that_loads_automatically(monkeypatch, capsys
     path = Path(os.environ["HOME"]) / ".config" / "selfdox" / "private-rules.yaml"
     assert not path.exists()
     assert main(["init"]) == 0
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(path.stat().st_mode) == 0o600
     cfg = load_config()
     assert str(path.resolve()) in cfg.overlay_paths
     assert "yours-hostname" in rules(CustomRulesEngine(cfg).scan_text("a.md", "ssh thunderbox")[0])
@@ -413,13 +413,18 @@ def test_audit_does_not_profile_other_contributors(config, tmp_path: Path) -> No
 
 
 def test_audit_cli_html_json_and_exit_code(tmp_path: Path, capsys) -> None:
-    path = make_repo(tmp_path / "r<b>", "Me", "me@me.example.dev", {"a.py": f"t='{TOKEN}'\n"})
+    odd = "r&b" if os.name == "nt" else "r<b>"  # "<" is not allowed in Windows file names
+    path = make_repo(tmp_path / odd, "Me", "me@me.example.dev", {"a.py": f"t='{TOKEN}'\n"})
     page = tmp_path / "out.html"
     assert main(["audit", str(path), "--html", str(page), "--json"]) == 1
     data = json.loads(capsys.readouterr().out)
     assert data["repositories"][0]["grade"] == "D"
-    text = page.read_text()
-    assert "r&lt;b&gt;" in text and "r<b>" not in text and TOKEN not in text and "\\u003cb>" in text
+    text = page.read_text(encoding="utf-8")
+    assert TOKEN not in text
+    if os.name == "nt":
+        assert "r&amp;b" in text and "r&b<" not in text
+    else:
+        assert "r&lt;b&gt;" in text and "r<b>" not in text and "\\u003cb>" in text
 
 
 def test_grade_caps_secrets_and_ignores_repeats() -> None:

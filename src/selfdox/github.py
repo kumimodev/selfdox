@@ -37,7 +37,7 @@ class Account:
 def _gh(*args: str) -> str:
     if not shutil.which("gh"):
         raise GitHubError("Install the GitHub CLI (https://cli.github.com) and run `gh auth login` first.")
-    proc = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if proc.returncode != 0:
         raise GitHubError(proc.stderr.strip() or "gh failed")
     return proc.stdout

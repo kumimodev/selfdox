@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -254,7 +255,8 @@ def test_cli_private_config_flag_and_doctor(tmp_path: Path, capsys) -> None:
     assert rc == 0
     assert main(["doctor", "--json", "--config", str(REPO_ROOT / "tests" / "synthetic-rules.yaml"),
                  "--private-config", str(priv)]) == 0
-    assert str(priv) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert str(priv) in out or json.dumps(str(priv))[1:-1] in out
 
 
 def test_version_matches_package_metadata() -> None:

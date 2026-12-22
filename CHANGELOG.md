@@ -38,6 +38,7 @@ PortfolioGuard is now **selfdox**.
 - Personal editor files (Xcode's `xcuserdata` folder named after your Mac login, JetBrains `workspace.xml`, Visual Studio user files) and SSH host lists are flagged; the Xcode folder name goes into the dossier as your computer username.
 - `selfdox apart` blocks a commit that adds a profile link or tracking ID the other project also has (a different Google Analytics property of the same account counts), and warns about a shared website domain.
 - New guide: [How an anonymous project gets linked to you](docs/unmasking.md).
+- Windows: git output is always read as UTF-8, so non-English file names and commit messages are no longer garbled. Tests no longer assume Linux file permissions, `HOME` or file names, and the signed-key test is skipped where gpg cannot make a throwaway key (macOS runners).
 - README: an animated GIF of the dossier being written (`scripts/demo_gif.py` rebuilds it from real output).
 - More profiles: Steam, Ko-fi, Patreon, Buy Me a Coffee and GitHub Sponsors pages (shop items, join pages and placeholders are not profiles).
 - Every new kind of finding comes with a plain "what to do" line in the terminal, HTML and JSON reports.

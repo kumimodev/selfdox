@@ -14,6 +14,7 @@ from selfdox.cli import main
 @pytest.fixture
 def machine(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("SELFDOX_PRIVATE_CONFIG", "none")
     (tmp_path / "home").mkdir()
