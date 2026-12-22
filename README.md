@@ -238,7 +238,8 @@ steps:
 ```
 
 The job summary shows the grade and every problem with how to fix it, and the notes appear on the lines in the pull
-request. Works on Linux, macOS and Windows runners. Options for the Security tab, the dossier and outputs:
+request. Add `comment: true` for one pull request comment that updates itself. Works on Linux, macOS and Windows
+runners. Options for the Security tab, the dossier and outputs:
 [CI](docs/ci.md).
 </details>
 

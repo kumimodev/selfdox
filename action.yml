@@ -15,6 +15,12 @@ inputs:
   dossier:
     description: Add what a stranger could learn and write about you to the job summary. Off by default, because anyone can open the summary of a public repository
     default: "false"
+  comment:
+    description: Add one comment to the pull request with the grade and what to fix, updated on each push. Needs permission pull-requests write
+    default: "false"
+  github-token:
+    description: Token for the pull request comment
+    default: ${{ github.token }}
   upload-sarif:
     description: Upload the findings to the Security tab (code scanning). Needs permission security-events write
     default: "false"
@@ -59,6 +65,8 @@ runs:
         SD_PATH: ${{ inputs.path }}
         SD_HISTORY: ${{ inputs.history }}
         SD_DOSSIER: ${{ inputs.dossier }}
+        SD_COMMENT: ${{ inputs.comment }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
         PYTHONUTF8: "1"
       run: |
         sarif="$RUNNER_TEMP/selfdox.sarif"
@@ -66,6 +74,7 @@ runs:
               --sarif "$sarif" --outputs "$GITHUB_OUTPUT")
         [ "$SD_HISTORY" = "true" ] || args+=(--no-history)
         [ "$SD_DOSSIER" = "true" ] && args+=(--dossier)
+        [ "$SD_COMMENT" = "true" ] && args+=(--pr-comment)
         "$SD_VENV_PY" -m selfdox "${args[@]}"
         echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
         if [ "$SD_HISTORY" = "true" ] && [ "$(git -C "$SD_PATH" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then

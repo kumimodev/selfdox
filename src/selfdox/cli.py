@@ -60,6 +60,8 @@ def _add_audit_parser(sub: Any) -> None:
     ci.add_argument("--sarif", metavar="FILE", help="Write SARIF for GitHub code scanning")
     ci.add_argument("--annotations", action="store_true", help="Print GitHub annotations instead of the report")
     ci.add_argument("--outputs", metavar="FILE", help="Append grade, score and counts as key=value lines")
+    ci.add_argument("--pr-comment", action="store_true",
+                    help="In GitHub Actions: add or update one comment on the pull request (needs GITHUB_TOKEN)")
 
 
 def _add_setup_parsers(sub: Any) -> None:
@@ -359,7 +361,7 @@ def _audit_paths(
 
 
 def _write_ci(args: argparse.Namespace, repos: list[exposure.RepoExposure]) -> None:
-    if not any(getattr(args, name, None) for name in ("summary", "sarif", "outputs")):
+    if not any(getattr(args, name, None) for name in ("summary", "sarif", "outputs", "pr_comment")):
         return
     from . import ci_report
 
@@ -371,6 +373,8 @@ def _write_ci(args: argparse.Namespace, repos: list[exposure.RepoExposure]) -> N
         Path(args.sarif).expanduser().write_text(ci_report.sarif(repos, ci_report.workspace()), encoding="utf-8")
     if getattr(args, "outputs", None):
         ci_report.write_outputs(str(Path(args.outputs).expanduser()), ci_report.outputs(repos))
+    if getattr(args, "pr_comment", False):
+        print(f"selfdox: {ci_report.post_pr_comment(repos)}", file=sys.stderr)
 
 
 def next_steps(repos: Sequence[exposure.RepoExposure], paths: Sequence[Path]) -> list[tuple[str, str]]:

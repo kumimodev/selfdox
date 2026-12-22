@@ -29,6 +29,9 @@ jobs:
   action:
     # Runs the Action the way users do, on every runner system, against a planted benign mock leak.
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      pull-requests: write   # the Linux run shows the pull request comment on this repository's own pull requests
     strategy:
       fail-fast: false
       matrix:
@@ -38,13 +41,15 @@ jobs:
       - name: Plant a benign mock leak
         shell: bash
         run: |
-          mkdir action-demo && cd action-demo && git init -q -b main
+          mkdir mock-leak-demo && cd mock-leak-demo && git init -q -b main
           printf 'rsync -a site/ /home/marjorie/backup/\nssh nas.tail1a2b3c.ts.net\n' > deploy.sh  # selfdox:ignore (benign mock)
           git add . && git -c user.name=Test -c user.email=test@example.com commit -qm "benign mock"
       - id: leaky
         uses: ./
         continue-on-error: true
-        with: {path: action-demo}
+        with:
+          path: mock-leak-demo
+          comment: ${{ matrix.os == 'ubuntu-latest' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
       - name: The Action found the leak and failed
         shell: bash
         env:
@@ -57,4 +62,4 @@ jobs:
           echo "outcome=$OUTCOME grade=$GRADE errors=$ERRORS warnings=$WARNINGS"
           test "$OUTCOME" = failure
           test "$ERRORS" -ge 1 && test "$WARNINGS" -ge 1
-          grep -q '"action-demo/deploy.sh"' "$SARIF"
+          grep -q '"mock-leak-demo/deploy.sh"' "$SARIF"

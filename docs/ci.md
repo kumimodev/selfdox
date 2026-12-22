@@ -34,6 +34,7 @@ Repeats count once: one address in 40 files is one problem to fix.
 | `fail-on` | `error` | `error`, `warning` or `none` |
 | `history` | `true` | Also check old commits and commit messages. Needs `fetch-depth: 0` (it tells you if the history is missing) |
 | `dossier` | `false` | Add what a stranger could learn and write about you to the summary. Off by default, because anyone can open the summary of a public repository's run |
+| `comment` | `false` | Add one comment to the pull request with the grade and what to fix. It is updated on each push, not repeated, and it is only added when there is something to fix. Needs `permissions: pull-requests: write` |
 | `upload-sarif` | `false` | Show the findings in the Security tab. Needs `permissions: security-events: write` (and code scanning, free for public repositories) |
 
 ### Outputs
@@ -47,6 +48,26 @@ step:
         with: { fail-on: none }
       - run: echo "Privacy grade ${{ steps.selfdox.outputs.grade }}"
 ```
+
+### A comment on each pull request
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  selfdox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: kumimodev/selfdox@v3.0.0
+        with: { comment: true }
+```
+
+Pull requests from forks get a read-only token, so they cannot be commented on. The job summary and the line notes
+still show everything, and the job does not fail because of it.
 
 ### The Security tab
 

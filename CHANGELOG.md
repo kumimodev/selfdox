@@ -40,6 +40,7 @@ PortfolioGuard is now **selfdox**.
 - New guide: [How an anonymous project gets linked to you](docs/unmasking.md).
 - Windows: git output is always read as UTF-8, so non-English file names and commit messages are no longer garbled. Tests no longer assume Linux file permissions, `HOME` or file names, and the signed-key test is skipped where gpg cannot make a throwaway key (macOS runners).
 - GitHub Action rebuilt on `selfdox audit`: a job summary with the grade, each problem and how to fix it; line notes with the fix; outputs `grade`, `score`, `errors`, `warnings`, `sarif-file`; optional upload to the Security tab (`upload-sarif`); the dossier only when asked (`dossier: true`), because run summaries of public repositories are public. It now works on Windows runners, uses its own Python without changing yours, and says when the checkout has no history. Tested in CI on Linux, macOS and Windows against a planted mock leak.
+- Action option `comment: true` (and `selfdox audit --pr-comment`): one pull request comment with the grade and what to fix, updated on each push instead of repeated, never added for a clean result, and harmless on fork pull requests.
 - `selfdox audit --summary FILE --sarif FILE --outputs FILE --annotations [--dossier]`, for any CI.
 - Fixed: the JSON report and SARIF said version 2.1.0 instead of the real version.
 - Fixed: the Action's summary printed the runner's full folder path.

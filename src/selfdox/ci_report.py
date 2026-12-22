@@ -187,3 +187,84 @@ def is_shallow(path: Path) -> bool:
 
 def workspace() -> Path:
     return Path(os.environ.get("GITHUB_WORKSPACE") or os.getcwd())
+
+
+MARKER = "<!-- selfdox-pr-comment -->"
+
+
+def comment_body(repos: Sequence[RepoExposure], run_url: str = "") -> str | None:
+    """A short pull request comment: the grade and what to fix. None when there is nothing to say."""
+    rows: list[str] = []
+    heads: list[str] = []
+    problems = 0
+    for repo in repos:
+        letter, score = grade(repo.result.findings)
+        groups = [g for g in group_findings(repo.result.findings) if g[0].severity != "info"]
+        errors = sum(g[0].severity == "error" for g in groups)
+        problems += len(groups)
+        light = "🔴" if errors else "🟡" if groups else "🟢"
+        heads.append(f"{light} **{_md(repo.name)}**: grade **{letter}** · {score}/100")
+        rows += _table(groups, 10)[2:] if groups else []
+    if not problems:
+        return f"{MARKER}\n### ✔ selfdox: no leaks found\n\n" + " · ".join(heads) + "\n"
+    body = [MARKER, "### selfdox found something a stranger could use", "", *heads, "",
+            "| | Found | Where | How to fix |", "|:-:|---|---|---|", *rows, ""]
+    more = f"[Full report]({run_url}) · " if run_url else ""
+    body.append(f"<sub>{more}silence a line you have checked with `selfdox:ignore` · this comment updates on each push</sub>")
+    return "\n".join(body) + "\n"
+
+
+def _request(method: str, url: str, token: str, data: dict | None = None) -> object:
+    import json
+    import urllib.request
+
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"not a web address: {url}")
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "selfdox"}
+    payload = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, method=method, data=payload, headers=headers)  # noqa: S310 (web addresses only, checked above)
+    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 (web addresses only, checked above)
+        return json.loads(resp.read() or b"null")
+
+
+def post_pr_comment(repos: Sequence[RepoExposure]) -> str:
+    """Create or update the selfdox comment on the pull request this workflow runs for. Returns what happened."""
+    import json
+    import urllib.error
+
+    token, repo = os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    try:
+        event = json.loads(Path(os.environ.get("GITHUB_EVENT_PATH", "")).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        event = {}
+    number = (event.get("pull_request") or {}).get("number")
+    if not (token and repo and number):
+        return "not a pull request: no comment"
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    run_url = f"{server}/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}" if os.environ.get("GITHUB_RUN_ID") else ""
+    body = comment_body(repos, run_url)
+    base = f"{api}/repos/{repo}/issues/{number}/comments"
+    try:
+        existing = None
+        for page in range(1, 6):
+            batch = _request("GET", f"{base}?per_page=100&page={page}", token)
+            if not isinstance(batch, list):
+                break
+            existing = next((c for c in batch if MARKER in str(c.get("body", ""))), None)
+            if existing or len(batch) < 100:
+                break
+        if existing:
+            _request("PATCH", f"{api}/repos/{repo}/issues/comments/{existing['id']}", token, {"body": body})
+            return "comment updated"
+        if body and "no leaks found" in body.splitlines()[1]:
+            return "nothing found: no comment"
+        _request("POST", base, token, {"body": body})
+        return "comment added"
+    except urllib.error.HTTPError as exc:
+        if exc.code in (403, 404):
+            return "no permission to comment (pull requests from forks get a read-only token): see the job summary"
+        return f"could not comment: HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError) as exc:
+        return f"could not comment: {exc}"

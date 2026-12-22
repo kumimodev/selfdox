@@ -81,3 +81,70 @@ def test_json_report_carries_the_real_version(project: Path, capsys) -> None:
     main(["audit", str(project), "--no-self", "--private-config", "none", "--fail-on", "none", "--json"])
     data = json.loads(capsys.readouterr().out)
     assert data["repositories"][0]["scan"]["version"] == __version__
+
+
+class FakeGitHub:
+    """Stands in for the GitHub API: no network in tests."""
+
+    def __init__(self, comments=None, fail: int | None = None):
+        self.comments = comments or []
+        self.calls: list[tuple[str, str, object]] = []
+        self.fail = fail
+
+    def __call__(self, method, url, token, data=None):
+        import urllib.error
+
+        self.calls.append((method, url, data))
+        if self.fail:
+            raise urllib.error.HTTPError(url, self.fail, "no", None, None)
+        if method == "GET":
+            return self.comments
+        return {}
+
+
+@pytest.fixture
+def pr_env(tmp_path: Path, monkeypatch):
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {"number": 7}}), encoding="utf-8")
+    for key, value in {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_EVENT_PATH": str(event),
+                       "GITHUB_RUN_ID": "42"}.items():
+        monkeypatch.setenv(key, value)
+
+
+def _comment(project: Path, monkeypatch, fake: FakeGitHub, capsys) -> str:
+    from selfdox import ci_report
+
+    monkeypatch.setattr(ci_report, "_request", fake)
+    main(["audit", str(project), "--no-self", "--private-config", "none", "--fail-on", "none", "--json", "--pr-comment"])
+    return capsys.readouterr().err
+
+
+def test_pr_comment_added_then_updated(project: Path, pr_env, monkeypatch, capsys) -> None:
+    fake = FakeGitHub()
+    assert "comment added" in _comment(project, monkeypatch, fake, capsys)
+    method, url, data = fake.calls[-1]
+    assert method == "POST" and url.endswith("/repos/owner/repo/issues/7/comments")
+    assert "How to fix" in data["body"] and "actions/runs/42" in data["body"]
+    fake = FakeGitHub(comments=[{"id": 99, "body": "<!-- selfdox-pr-comment -->\nold"}])
+    assert "comment updated" in _comment(project, monkeypatch, fake, capsys)
+    assert fake.calls[-1][0] == "PATCH" and fake.calls[-1][1].endswith("/issues/comments/99")
+
+
+def test_pr_comment_from_a_fork_does_not_fail(project: Path, pr_env, monkeypatch, capsys) -> None:
+    assert "no permission to comment" in _comment(project, monkeypatch, FakeGitHub(fail=403), capsys)
+
+
+def test_no_comment_outside_pull_requests(project: Path, monkeypatch, capsys) -> None:
+    monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
+    fake = FakeGitHub()
+    assert "not a pull request" in _comment(project, monkeypatch, fake, capsys)
+    assert fake.calls == []
+
+
+def test_clean_project_gets_no_new_comment(tmp_path: Path, pr_env, monkeypatch, capsys, temp_git_repo) -> None:
+    temp_git_repo.write("README.md", "Hello\n")
+    temp_git_repo.stage(".")
+    temp_git_repo.commit("first")
+    fake = FakeGitHub()
+    assert "nothing found" in _comment(temp_git_repo.root, monkeypatch, fake, capsys)
+    assert [c[0] for c in fake.calls] == ["GET"]
