@@ -121,10 +121,15 @@ def summary(repos: Sequence[RepoExposure], *, dossier: bool = False, shallow: bo
         light = "🔴" if errors else "🟡" if warnings else "🟢"  # matches whether the check fails, not the letter
         out.append(f"## {light} selfdox · {_md(repo.name)} · grade **{letter}** · {score}/100")
         out.append("")
-        verdict = ("**No leaks found.**" if not errors and not warnings else
-                   f"**{plural(len(errors), 'problem')} to fix**, {plural(len(warnings), 'warning')} worth a look")
-        out.append(f"> {verdict} &nbsp;·&nbsp; {plural(s.files_scanned + s.files_cached, 'file')} and "
-                   f"{plural(repo.commits, 'commit')} checked in {_seconds(s.duration_ms)}, on this runner only")
+        if not errors and not warnings:
+            verdict = "**No leaks found.**"
+        elif not errors:
+            verdict = f"**Nothing that must be fixed**, {plural(len(warnings), 'warning')} worth a look"
+        else:
+            verdict = f"**{plural(len(errors), 'problem')} to fix**, {plural(len(warnings), 'warning')} worth a look"
+        checked = plural(s.files_scanned + s.files_cached, "file")
+        checked += f" and {plural(repo.commits, 'commit')}" if (repo.path / ".git").exists() else " (not a git repository, so no history)"
+        out.append(f"> {verdict} &nbsp;·&nbsp; {checked} checked in {_seconds(s.duration_ms)}, on this runner only")
         out.append("")
         if errors or warnings:
             out += _table(errors + warnings, 25)

@@ -101,6 +101,21 @@ def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> l
     return findings
 
 
+def _soften_unconfirmed_guesses(findings: list[Finding]) -> list[Finding]:
+    """TruffleHog runs without checking keys (that would send them to outside services), so what only it found is a
+    guess: shown as a warning. Where the built-in rules or gitleaks found a key at the same spot, it still blocks."""
+    def spot(f: Finding) -> tuple[str, int]:
+        return str(f.metadata.get("path") or f.file_path), f.line_number
+
+    confirmed = {spot(f) for f in findings if f.checker in ("secrets", "gitleaks") and f.severity == "error"}
+    for f in findings:
+        if (f.checker == "trufflehog" and f.severity == "error" and not f.metadata.get("verified")
+                and spot(f) not in confirmed):
+            f.severity = "warning"
+            f.metadata["softened"] = "unconfirmed TruffleHog guess"
+    return findings
+
+
 def _merge_duplicate_secrets(findings: list[Finding]) -> list[Finding]:
     """Report a secret once when both a built-in rule and an external scanner found it.
 
@@ -479,7 +494,7 @@ class Scanner:
 
         all_findings = _honour_ignore_marker(all_findings, repo_root, self.engine.ignore_marker)
         all_findings = _soften_lists_and_placeholders(_merge_same_spot(
-            _soften_example_secrets(_merge_duplicate_secrets(all_findings), self.engine.test_globs)))
+            _soften_example_secrets(_merge_duplicate_secrets(_soften_unconfirmed_guesses(all_findings)), self.engine.test_globs)))
 
         # Deterministic sort for reproducible reports & incremental/full parity
         all_findings.sort(

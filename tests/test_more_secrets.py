@@ -50,3 +50,18 @@ def test_each_new_key_format_is_found(rule: str, value: str) -> None:
 ])
 def test_placeholders_and_prose_are_not_keys(line: str) -> None:
     assert list(find_secrets(line)) == []
+
+
+def test_whole_private_key_is_masked_to_its_header() -> None:
+    """Benign unit-test mock key body (random letters, not a real key)."""
+    from selfdox.oss_runners import _gitleaks_finding
+    from selfdox.secrets import mask
+
+    body = "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCmockmockmock"
+    key = f"-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----"
+    assert mask(key) == "-----BEGIN PRIVATE KEY----- ********"
+    assert mask("-----BEGIN RSA PRIVATE KEY-----") == "-----BEGIN RSA PRIVATE KEY-----"
+    finding = _gitleaks_finding({"RuleID": "private-key", "Secret": key, "Match": key,
+                                 "Description": "Identified a Private Key"}, "k.pem", "error")
+    for text in (finding.message, finding.snippet):
+        assert body[:20] not in text and "BEGIN PRIVATE KEY" in text

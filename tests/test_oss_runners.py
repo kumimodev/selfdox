@@ -137,3 +137,23 @@ def test_missing_oss_tools_skip_gracefully_or_fail_in_strict_mode(
         strict_res = strict_scanner.scan(tmp_path, mode="full")
         assert strict_res.exit_code() == ExitCode.TOOL_ERROR
         assert any("gitleaks" in err for err in strict_res.errors)
+
+
+def test_unconfirmed_trufflehog_guess_warns_but_confirmed_key_blocks() -> None:
+    """Benign unit-test mocks: TruffleHog runs unverified, so its lone guesses must not block."""
+    from selfdox.models import Finding
+    from selfdox.scanner import _merge_duplicate_secrets, _soften_unconfirmed_guesses
+
+    guess = Finding(checker="trufflehog", rule_id="history-box", severity="error", file_path="nb.ipynb",
+                    line_number=9, message="Trufflehog detected secret (Box)", metadata={"verified": False})
+    hog = Finding(checker="trufflehog", rule_id="history-github", severity="error", file_path="a.py",
+                  line_number=3, message="Trufflehog detected secret (Github)", metadata={"verified": False})
+    builtin = Finding(checker="secrets", rule_id="secret-github-token", severity="error", file_path="a.py",
+                      line_number=3, message="GitHub token")
+    live = Finding(checker="trufflehog", rule_id="history-stripe", severity="error", file_path="b.py",
+                   line_number=1, message="Trufflehog detected secret (Stripe)", metadata={"verified": True})
+    out = _merge_duplicate_secrets(_soften_unconfirmed_guesses([guess, hog, builtin, live]))
+    by_rule = {f.rule_id: f.severity for f in out}
+    assert by_rule["history-box"] == "warning"
+    assert "error" in {by_rule.get("history-github"), by_rule.get("secret-github-token")}
+    assert by_rule["history-stripe"] == "error"

@@ -148,3 +148,14 @@ def test_clean_project_gets_no_new_comment(tmp_path: Path, pr_env, monkeypatch, 
     fake = FakeGitHub()
     assert "nothing found" in _comment(temp_git_repo.root, monkeypatch, fake, capsys)
     assert [c[0] for c in fake.calls] == ["GET"]
+
+
+def test_summary_wording_without_git_or_errors(tmp_path: Path) -> None:
+    folder = tmp_path / "plain folder"
+    folder.mkdir()
+    (folder / "a.sh").write_text("cd /home/marjorie/x\n", encoding="utf-8")  # benign unit-test mock
+    summary = tmp_path / "s.md"
+    main(["audit", str(folder), "--no-self", "--private-config", "none", "--fail-on", "none", "--summary", str(summary)])
+    text = summary.read_text(encoding="utf-8")
+    assert "Nothing that must be fixed" in text and "not a git repository" in text
+    assert text.startswith("## 🟡")

@@ -168,7 +168,10 @@ def fingerprint(value: str) -> str:
 
 def mask(value: str) -> str:
     if value.startswith("-----BEGIN"):
-        return value
+        # Show only the header line ("-----BEGIN RSA PRIVATE KEY-----"): scanners such as gitleaks give the whole key.
+        end = value.find("-----", 10)
+        header = value[: end + 5] if end != -1 else value.split("\n", 1)[0][:60]
+        return header if value.strip() == header else header + " ********"
     keep = 4 if len(value) >= 16 else 0
     return value[:keep] + "*" * 8
 
