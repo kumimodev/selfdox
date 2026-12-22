@@ -52,6 +52,9 @@ def _moved(f: Finding, prefix: str) -> Finding:
     return dataclasses.replace(f, file_path=prefix + f.file_path)
 
 
+_SHOWN = 10  # annotations of one level GitHub shows per step
+
+
 def annotations(repos: Sequence[RepoExposure], base: Path) -> str:
     """One GitHub annotation per problem (repeats of the same value are one problem)."""
     lines: list[str] = []
@@ -69,6 +72,11 @@ def annotations(repos: Sequence[RepoExposure], base: Path) -> str:
             else:
                 path = _escape_gha(f.file_path).replace(",", "%2C").replace(":", "%3A")
                 lines.append(f"::{level} file={path},line={max(1, f.line_number)},col={max(1, f.column)},title={title}::{msg}")
+    counts = {level: sum(line.startswith(f"::{level} ") for line in lines) for level in ("error", "warning", "notice")}
+    if any(n > _SHOWN for n in counts.values()):  # GitHub shows 10 of each kind per step and drops the rest
+        total = ", ".join(f"{n} {k}s" for k, n in counts.items() if n)
+        lines.append(f"::notice title=selfdox::{total} in all. GitHub shows only {_SHOWN} of each kind here: "
+                     "the job summary lists every one")
     return "\n".join(lines)
 
 

@@ -94,7 +94,8 @@ pii: {enabled: false}            # ID numbers, phone numbers, bank details
 ## External scanners
 
 gitleaks runs when it is installed. TruffleHog also checks archives, binaries and history, without contacting any
-service. These are off by default:
+service. Without that contact it cannot tell a real key from a look-alike, so what only TruffleHog finds there is a
+warning; keys that selfdox or gitleaks also find still block. These are off by default:
 
 ```yaml
 oss:

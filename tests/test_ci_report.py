@@ -174,3 +174,16 @@ def test_many_values_of_one_kind_share_a_row(temp_git_repo, tmp_path: Path, monk
     rows = [line for line in text.splitlines() if "192.168.56." in line]
     assert len(rows) == 1 and "×6" in rows[0] and "more places" in rows[0]
     assert "/home/marjorie" in text  # other kinds keep their own row
+
+
+def test_annotations_say_when_github_hides_some(temp_git_repo, monkeypatch, capsys) -> None:
+    names = "marjorie quentin ottilie barnaby philippa ignatius wilhelmina cornelius araminta bartholomew rosalind ezekiel"
+    lines = "".join(f"cd /home/{n}/x\n" for n in names.split())  # benign unit-test mock home folders
+    temp_git_repo.write("paths.sh", lines)
+    temp_git_repo.stage(".")
+    temp_git_repo.commit("first")
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(temp_git_repo.root.parent))
+    main(["audit", str(temp_git_repo.root), "--no-self", "--private-config", "none", "--fail-on", "none", "--annotations"])
+    out = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith("::warning ") for line in out) >= 11
+    assert out[-1].startswith("::notice title=selfdox::") and "job summary lists every one" in out[-1]
