@@ -16,7 +16,7 @@
 Removing your name is not enough. People get linked to their anonymous accounts by a home folder in a script, the GPS
 position in a photo, a Wi-Fi name, the same analytics ID, or simply by committing to both projects within the same
 few minutes. **selfdox finds those traces before someone else does, shows what they add up to, and helps you remove
-them.**
+them.** Secret scanners such as gitleaks and TruffleHog find your keys; selfdox finds *you*.
 
 | 🔎 **Find** | 🔗 **Link** | 🧹 **Fix** |
 |---|---|---|
@@ -35,6 +35,23 @@ It needs Python 3.11+ and git, on Linux, macOS or Windows. There is nothing to c
 computer name and network by itself.
 
 You get a privacy grade, every leak with the line it is on, and the dossier: what a stranger could write about you.
+Here is part of the result for the two made-up projects in the animation:
+
+```text
+  🔗 These repositories can be linked to the same person
+
+    SSH keys              SHA256:1W2ewS2tqP5kZ7+6mzLn3s+beB4JAo9hmPJAzbJwIZ8
+    Tracking and ad IDs   UA-48211673 (Google Analytics)
+    Computer usernames    mquill
+    Commits minutes apart 13 times, 2 min apart (about 1 expected by chance)
+
+  📁 What a stranger could write about you
+
+    Who            Goes by Marjorie Quill and nightowl.
+    Where          Was within a few kilometres of 48.9, -2.3 when a photo was taken.
+                   Was in time zone UTC+09:00 (Japan, Korea) from 16 to 21 March 2026: probably travelling.
+    Daily life     Makes 100% of commits in the evenings or at weekends, so probably has a day job.
+```
 
 ```bash
 selfdox audit ~/code/portfolio ~/code/secret-blog   # can these two be linked?
@@ -63,7 +80,7 @@ It works on single files too: `selfdox holiday.jpg cv.pdf` shows what they give 
 | **You** | Your username in `/home/you/…`, your computer's name, your home network, and pasted shell prompts such as `you@your-laptop:~$`. Detected automatically |
 | **Where you are** | GPS positions in photos (also photos inside Word and PDF files), videos and running routes, Wi-Fi network names (they are on public maps), the time zone in your commits, and the city in a `TZ=Asia/Singapore` setting |
 | **When you sleep** | Your commit times show your daily routine, and their time zone shows when you travelled. The report draws your day as a clock |
-| **Who you are** | The languages you write in, personal emails in commits and files, author names in PDF, Office and photo files, copyright and package authors, camera serial numbers, phone numbers, bank details, ID numbers from Singapore, Malaysia, China, Taiwan and the US, links to your profiles (LinkedIn, ORCID, Mastodon, Bluesky…) and your old account in `go.mod` or `package.json`, a Gravatar picture (a hash of your email), and the phone, chat apps and language your file names give away |
+| **Who you are** | The languages you write in, personal emails in commits and files, author names in PDF, Office and photo files, copyright and package authors, camera serial numbers, phone numbers, bank details, ID numbers from Singapore, Malaysia, China, Taiwan and the US (more are welcome), links to your profiles (LinkedIn, ORCID, Mastodon, Bluesky…) and your old account in `go.mod` or `package.json`, a Gravatar picture (a hash of your email), and the phone, chat apps and language your file names give away |
 | **Your keys and IDs** | SSH and PGP public keys and the keys that signed your commits (each can be looked up on GitHub), analytics and ad IDs, donation wallets, chat bot owner IDs, your website |
 | **Your network** | Private IPs, Tailscale hostnames, `.lan` and `.local` machines |
 | **Where you work** | Your company's private package server in a lock file or `.npmrc`, links that only work inside a company (a Slack message, a Jira ticket, a SharePoint file), and the company name Office saves in every document: a side project copied from a work laptop names your employer |
@@ -148,7 +165,7 @@ can share a screenshot without sharing yourself.
 Tell selfdox which projects must never be linked:
 
 ```bash
-selfdox apart ~/code/portfolio ~/code/anonymous-blog
+selfdox apart ~/code/portfolio ~/code/anonymous-blog   # these two must never be linked
 selfdox install-hook --global
 ```
 
@@ -200,7 +217,8 @@ It replaces home folders, addresses and machine names with placeholders, and rem
 Office files without re-compressing them. Keys are never edited: those you have to revoke.
 
 For old commits, `selfdox fix --history ~/cleanup.txt` writes the exact
-[git-filter-repo](https://github.com/newren/git-filter-repo) command and replacements for you to run.
+[git-filter-repo](https://github.com/newren/git-filter-repo) command and replacements for you to run. selfdox never
+rewrites history itself.
 
 ## Stop leaks before they leave
 
@@ -212,8 +230,9 @@ This checks every commit, its message and every push in every repository on your
 has. The push check reads each new commit, so a leak you added and then deleted is still caught. Use
 `selfdox install-hook` for just one repository.
 
-`selfdox init` teaches it more than the current computer knows: your Tailscale machines, SSH hosts and saved Wi-Fi
-networks. They are saved to a private file in your home folder.
+Optional: `selfdox init` teaches it what this computer can see beyond the repository, such as your other Tailscale
+machines, SSH hosts and saved Wi-Fi networks, so they are caught in every project. They are saved to a private file
+in your home folder. Without it, selfdox still knows your username, computer name and network.
 
 ### On GitHub
 
@@ -312,6 +331,9 @@ bugs.
 
 **Which systems does it run on?** Anywhere with Python 3.11+ and git. Every change is tested on Linux, macOS and
 Windows with Python 3.11, 3.12 and 3.13.
+
+**Which version should I use?** Pin an exact release such as `kumimodev/selfdox@v3.1.0`, or use `@v3` to get fixes
+as they are released. Each release lists its changes in the [changelog](CHANGELOG.md).
 
 **Is a clean result a guarantee?** No. It does not read text inside pictures, recognise faces or analyse writing style
 in depth, and it cannot take back what was already copied. It finds the common, avoidable leaks.
