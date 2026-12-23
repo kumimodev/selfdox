@@ -158,6 +158,7 @@ PII_RULES: tuple[PiiRule, ...] = (
           r"(?i)(?<![\w.+-])[a-z0-9][a-z0-9._+-]{1,63}@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|"
           r"proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.(?:com|me|ch|de|net|ru|cn)(?![\w.-])",
           lambda v: not re.match(r"(?i)(?:you|your|user|name|me|example|test|foo|john\.?doe|jane\.?doe|someone|"
+                                 r"alice|bob|carol|charlie|dave|eve|mallory|"
                                  r"first\.?last|username|email|noreply|no-reply|abc|xyz)[._+-]?\d*@", v)),
     _rule("personal-wifi-name", "Wi-Fi network name (findable on public maps)", "warning",
           r"(?i)(?<![\w.-])(?:ssid|wifi[_-]?ssid|wlan[_-]?ssid)\s*[=:]\s*(?:\"[^\"\n]{1,32}\"|'[^'\n]{1,32}'|[^\s\"'#;,(){}.]{2,32}\s*(?:#.*)?$)"

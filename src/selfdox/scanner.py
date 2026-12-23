@@ -99,8 +99,9 @@ def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> l
             f.severity = "warning"
             f.metadata["softened"] = "sample location"
     for f in findings:  # an entropy guess inside tests is a made-up value nearly every time
-        if (f.severity == "warning" and f.rule_id.startswith("generic") and f.checker == "gitleaks"
-                and not f.metadata.get("verified")):
+        guess = (f.rule_id.startswith("generic") and f.checker == "gitleaks") or (
+            f.checker == "trufflehog" and f.metadata.get("softened") == "unconfirmed TruffleHog guess")
+        if f.severity == "warning" and guess and not f.metadata.get("verified"):
             path = str(f.metadata.get("path") or f.file_path)
             if matches_any_glob(path.split(":", 2)[-1] if path.startswith("git:") else path, test_globs):
                 f.severity = "info"

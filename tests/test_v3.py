@@ -758,3 +758,20 @@ def test_encrypted_values_and_device_hotspots_are_not_leaks() -> None:
     for line, found in (('    ssid: "Ikea-Air Fallback Hotspot"', []), ('    ssid: "Porch-Cam AP"', []),
                         ('  ssid: "Quill Family 5G"', ["personal-wifi-name"])):
         assert [m.rule.rule_id for m in find_pii(line) if m.rule.rule_id == "personal-wifi-name"] == found, line
+
+
+def test_textbook_names_service_accounts_and_guesses_in_tests_are_quiet() -> None:
+    """Benign unit-test mocks."""
+    from selfdox.config import load_config
+    from selfdox.models import Finding
+    from selfdox.rules_engine import CustomRulesEngine
+    from selfdox.scanner import _soften_example_secrets
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    text = b'owner = "alice@gmail.com"\nROOT=/home/httpd/html/app\nlog=/home/marjorie/site/x\n'
+    found = {(f.rule_id, f.severity) for f in engine.scan_bytes("conf.sh", text)[0]}
+    assert ("personal-email", "warning") not in found
+    assert [f.metadata["matched"] for f in engine.scan_bytes("conf.sh", text)[0] if f.rule_id == "homelab-local-path"] == ["/home/marjorie"]
+    guess = Finding(checker="trufflehog", rule_id="history-uri", severity="warning", file_path="git:abc:net/proxy_test.go",
+                    line_number=3, message="Possible URI key or password", metadata={"softened": "unconfirmed TruffleHog guess"})
+    assert _soften_example_secrets([guess], engine.test_globs)[0].severity == "info"

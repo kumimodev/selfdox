@@ -131,6 +131,8 @@ PLACEHOLDER_USERS = (
     r"runner(?:admin)?|ubuntu|debian|fedora|centos|arch|kali|vagrant|ec2-user|opc|azureuser|"
     r"node|app|web|www|docker|container|vscode|codespace|gitpod|coder|jovyan|linuxbrew|circleci|travis|jenkins|"
     r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|"
+    r"httpd|nginx|apache|www-data|nobody|daemon|mysql|redis|mongodb|elasticsearch|grafana|prometheus|nextcloud|plex|"
+    r"syncthing|transmission|deluge|jellyfin|homeassistant|hass|frappe|odoo|gitlab|gitea|minecraft|"
     r"public|default|shared|all users)"
 )
 
