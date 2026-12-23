@@ -2,8 +2,8 @@
 
 Last measured: 23 Dec 2026, on selfdox 3.2 (not released yet).
 
-**94% of the warnings selfdox gives are real**, measured on 2,417 warnings and blocks from 233 repositories, each
-checked by hand. On projects it had never seen, the first count was lower: 91% and 77% in two fresh sets, before
+**96% of the warnings selfdox gives are real**, measured on 3,880 warnings and blocks from 289 repositories, each
+checked by hand. On projects it had never seen, the first count was 91%, 77% and 97% in three fresh sets, before
 fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 ## What counts
@@ -21,12 +21,13 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 | Set | Repositories | Findings | Real, before this round | Real, now |
 |---|--:|--:|--:|--:|
-| Well-known projects ([benchmark](benchmark.md)) | 14 | 150 | 55% | **89%** |
+| Well-known projects ([benchmark](benchmark.md)) | 14 | 153 | 55% | **88%** |
 | Small public projects, set A (current files) | 55 | 214 | 93% | **99.5%** |
 | Small public projects, set B (with history) | 60 | 765 | 81% | **94%** |
-| Small public projects, set C (with history) | 55 | 900 | 91% | **98%** |
-| Small public projects, set D (with history) | 49 | 388 | 77% | **83%** |
-| **All** | **233** | **2,417** | | **94%** |
+| Small public projects, set C (with history) | 55 | 897 | 91% | **98%** |
+| Small public projects, set D (with history) | 49 | 384 | 77% | **85%** |
+| Small public projects, set E (with history) | 56 | 1,467 | 97% | **99%** |
+| **All** | **289** | **3,880** | | **96%** |
 
 - The fixes were made by looking at these sets, so the "now" column flatters.
 - The fair test is the first count on a fresh set, before any change was made from it.
@@ -35,12 +36,15 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
     full of built-in addresses.
   - What D showed was fixed: a placeholder Tailscale name (`machine-name.ts.net`) blocked 7 times and a CI service's
     name counted as a machine. All 8 blocks left in D are real.
+  - Set E: 97% real, measured after C and D were fixed: dotfiles, NAS and Hyprland setups, homelab docs. Its fixes:
+    words for "for example" in other languages, placeholder folders such as `/home/tu_usuario`, names devices give
+    themselves (`truenas.local`), and the settings of secret scanners. Of its 39 blocks, 38 are real.
 - Most of what is still wrong is addresses built into apps (a VPN app's own internal addresses), fake data in demo
   pages, and docs that suggest a network for everyone. selfdox cannot tell these from a person's own settings without
   missing real leaks, so they stay warnings.
 - The well-known projects are a hard case of the same kind. Large products such as Tailscale and Algo describe networks
   in their code and docs for everyone, while selfdox is built for people's own repositories. With gitleaks installed,
-  its own guesses bring that set to 87%.
+  its own guesses bring that set to 85%.
 
 ## Nothing real was hidden
 
@@ -50,6 +54,9 @@ Every finding that changed level was checked by hand. Four of the first fixes we
 - `PATH=a:b:c` lists, which look like container mounts.
 - Lines that say "by default".
 - Files named `example.*`, which often hold the author's real values.
+
+Set E caught four more, also undone: an address written in a diagram's labels, a home folder in a `bench/` script,
+an IPv6 prefix that code defines (often your own), and names under your own domain such as `nas.local.<domain>`.
 
 Recall is tested on every change by `tests/test_recall.py`: a made-up person's home lab with 29 planted personal
 leaks (addresses, folders, local names, Wi-Fi, a location, MAC addresses, emails, a phone number, keys, a log line).

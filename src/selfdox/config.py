@@ -88,8 +88,6 @@ DEFAULT_TEST_GLOBS: list[str] = [
     "**/testutil/**",
     "**/tests.rs",
     "**/test.rs",
-    "**/bench/**",
-    "**/benchmarks/**",
     "**/*.bats",
     ".github/workflows/*test*",
     ".github/workflows/*e2e*",
@@ -132,7 +130,8 @@ _PUBLIC_PACKAGE_HOSTS = (
 _GENERIC_HOST_LABELS = (
     r"example|metadata|docker|host|hosts|server|localhost|foo|bar|dev|test|app|home|homeassistant|raspberrypi|"
     r"cluster|registry|your-?[a-z-]*|my-?[a-z-]*|laptop|desktop|computer|pc|workstation|macbook|mbp|imac|nas|router|"
-    r"openwrt|network|dhcp|firewall|wireless|system|uhttpd|luci"  # OpenWrt's own name and its uci sections (dhcp.lan)
+    r"openwrt|network|dhcp|firewall|wireless|system|uhttpd|luci|"  # OpenWrt's own name and its uci sections (dhcp.lan)
+    r"truenas|lgwebostv|pihole|pi\.hole|homebridge|octopi|hassio"  # names devices and systems give themselves
 )
 
 # Account names that identify nobody: docs placeholders, CI runners, container and distro defaults.
@@ -141,7 +140,7 @@ PLACEHOLDER_USERS = (
     r"foo|bar|baz|alice|bob|carol|john|jane|johndoe|janedoe|jdoe|jsmith|joe|hello|"
     r"runner(?:admin)?|ubuntu|debian|fedora|centos|arch|kali|vagrant|ec2-user|opc|azureuser|"
     r"node|app|web|www|docker|container|vscode|codespace|gitpod|coder|jovyan|linuxbrew|circleci|travis|jenkins|"
-    r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|deploy|deployer|[a-z]{2,}user|temp|tmp|"
+    r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|deploy|deployer|[a-z]{2,}user|temp|tmp|tu[-_]?usuario|seu[-_]?usuario|usuario|utilisateur|votre[-_]?nom|benutzer(?:name)?|"
     r"httpd|nginx|apache|www-data|nobody|daemon|mysql|redis|mongodb|elasticsearch|grafana|prometheus|nextcloud|plex|"
     r"syncthing|transmission|deluge|jellyfin|homeassistant|hass|frappe|odoo|gitlab|gitea|minecraft|"
     r"public|default|shared|all users)"
@@ -232,6 +231,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "192.168.2.1/32", "192.168.8.1/32", "192.168.100.1/32",  # router and modem factory addresses
             "10.5.0.2/32", "10.2.0.2/32", "10.64.0.1/32",  # NordVPN, Proton VPN and Mullvad give every customer these
             "172.16.42.1/32",  # postmarketOS phones over USB
+            "fd00:a9fe:a9fe::/48", "fd00:ec2::/32",  # cloud metadata services over IPv6
             "10.8.0.0/24",  # OpenVPN and wg-easy default client network
             # Defaults that tools hand out to everyone, so they say nothing about your own network:
             "10.42.0.0/16", "10.43.0.0/16",  # k3s pods and services
@@ -255,7 +255,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
                     r"(?i)\b(?!(?:[a-z0-9-]+\.)?(?:example|your-?[a-z-]*|my-?[a-z-]*|tailnet[a-z-]*|tailxxx[a-z0-9]*|"
                     r"tail0{4,}|tail0*12345?6?7?8?|tail(?:abcd|dead|beef|cafe|f00)[0-9a-f]*|tails?-scales?|acme-[a-z]+|foo-bar|"
                     r"yak-bebop|pango-lin)\.ts\.net)"
-                    r"(?:[a-z0-9-]+\.)?(?:tail[0-9a-f]{4,8}|(?![a-z]+-names?\.ts\.net)[a-z]{3,}-[a-z]{3,})\.ts\.net\b"
+                    r"(?:[a-z0-9-]+\.)?(?:tail[0-9a-f]{4,8}|(?![a-z]+-names?\.ts\.net|user-|[a-z-]*x{3})[a-z]{3,}-[a-z]{3,})\.ts\.net\b"
                 ),
                 "message": "Tailscale hostname",
             },
@@ -266,7 +266,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 # Only when used as an address (scheme, user@ or :port) so `threading.local` never matches.
                 "pattern": (
                     r"(?i)(?:(?<=://)|(?<=@))(?!(?:" + _GENERIC_HOST_LABELS + r")\.)"
-                    r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*(?<!\.svc\.cluster)\.(?:local|lan|home\.arpa|internal|localdomain)\b(?!\s*\(|\.[a-z])"
+                    r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*(?<!\.svc\.cluster)\.(?:local|lan|home\.arpa|internal|localdomain)\b(?!\s*\(|\.example\.)"
                     r"|\b(?!(?:" + _GENERIC_HOST_LABELS + r"|self|this|cls|ctx|obj|config|settings|args|opts|options|props)\.)"
                     r"[a-z0-9][a-z0-9-]*\.(?:lan|home\.arpa)\b(?=:[\d/~]|/|\s|$|[\"'`])"
                 ),

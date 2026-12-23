@@ -183,7 +183,9 @@ def is_archive_path(rel_path: str) -> bool:
     return any(lower.endswith(ext) for ext in _ARCHIVE_EXTENSIONS)
 
 
-_EXAMPLE_WORDS = re.compile(r"(?i)\be\.\s?g\.|\bfor example\b|\bexample:|\bsuch as\b|\bz\.\s?b\.|\bp\.\s?ex\.")
+_EXAMPLE_WORDS = re.compile(r"(?i)\be\.\s?g\.|\bfor example\b|\bexample:|\bsuch as\b|\bz\.\s?b\.|\bp\.\s?ex\."
+                            r"|\bzum beispiel\b|\bpor ejemplo\b|\bpar exemple\b|\bad esempio\b|\bpor exemplo\b|например"
+                            r"|例如|比如|例えば|たとえば|예를 들어|예:")
 # Words that mark a line as a sample: a form placeholder, "typically". Not example.com: people swap their own domain
 # for it and leave the real address beside it.
 _SAMPLE_LINE = re.compile(
@@ -204,11 +206,13 @@ _THIRD_PARTY_FILE = re.compile(r"(?i)(?:^|/)(?:NOTICES?(?:\.\w+)?|THIRD[-_ ]?PAR
 _RELEASE_KEY = re.compile(r"(?i)\b(?:release|signing|repository|repo|archive|packag\w*|automatic|apt|rpm|deb|builds?)\b")
 _VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendors/|third[-_]?party/|bower_components/|\.obsidian/plugins/"
                        r"|node_modules/|site-packages/|\.?venv/|Pods/|Carthage/)")
+# Settings of secret scanners hold patterns and allow lists, not secrets.
+_SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secrets\.baseline|\.trufflehog[\w.-]*|\.talismanrc|\.gitguardian\.ya?ml)$")
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
 
 
-_CLOUD_NETWORK_KEY = re.compile(r"(?i)\b(?:CidrBlock|cidr_blocks?|addressPrefix(?:es)?|ip_cidr_range|vpc_?cidr|VpcCidr)\b")
+_CLOUD_NETWORK_KEY = re.compile(r"(?i)\b(?:CidrBlock|cidr_blocks?|address_?prefix(?:es)?|address_space|ip_cidr_range|vpc_?cidr|VpcCidr)\b")
 _SERVICE_DIR = re.compile(r"(?<![\w.])/(?:etc|var/lib|var/log|opt|srv|usr/share)/([a-z_][a-z0-9_-]{2,31})\b")
 _CONTAINER_NETWORK = re.compile(r"(?i)\b(?:gateway|subnet|ipv4_address|ip_range|ipam)\b|^\s*[\w-]+:\s*\d")
 _DOCKER_RANGE = ipaddress.ip_network("172.16.0.0/12")
@@ -221,13 +225,21 @@ def _in_docker_range(ip_str: str) -> bool:
         return False
 
 
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_MOUNT_LINE = re.compile(r"(?i)(?:^|\s)(?:-v|--volume)[\s=]|\bVolume=|^\s*-\s+[\"']?(?:\.{0,2}/|~|\$\{?\w+|[\w.-]+:/)|\bbind\b|--mount")
+_MOUNT_LINE = re.compile(r"(?i)(?:^|\s)(?:-v|--volume)[\s=]|\bVolume=|^\s*#?\s*-\s+[\"']?(?:\.{0,2}/|~|\$\{?\w+|[\w.-]+:/)|\bbind\b|--mount")
 
 
-def _svg_numbers(line: str) -> bool:
-    """A line of drawing coordinates ("M10.5 3.2 4.7-1.8 ..."), where any four numbers can look like an address."""
-    return len(_NUMBER.findall(line[:4000])) >= 13
+@functools.lru_cache(maxsize=256)
+def _example_words(line: str) -> bool:
+    """"for example", "e.g." and the same words in other languages: cached, as a line can hold hundreds of addresses."""
+    return _EXAMPLE_WORDS.search(line) is not None
+
+
+def _in_svg_drawing(line: str, start: int) -> bool:
+    """Inside path or point data ("M10.5 3.2 4.7-1.8 ..."), where any four numbers can look like an address.
+    An address in a diagram's text is real and stays."""
+    before = line[:start]
+    at = max(before.rfind(' d="'), before.rfind("points=\""), before.rfind(" d='"), before.rfind("points='"))
+    return at >= 0 and '"' not in before[at + 5:] and "'" not in before[at + 5:]
 
 
 def _mount_target(before: str) -> bool:
@@ -255,7 +267,9 @@ def _only_references(text: str) -> bool:
 def _defines_range(line: str, matched: str, home_kind: bool = False) -> bool:
     """"MustParsePrefix("100.64.1.0/24")": code that names a whole network, not one machine."""
     m = re.search(re.escape(matched) + r"/(\d{1,3})\b", line)
-    if not m or int(m.group(1)) > (120 if ":" in matched else 20 if home_kind else 24):  # a LAN /24 may be the home
+    if ":" in matched:
+        return False  # an IPv6 prefix in code is as likely your own: made-up ones are caught as samples instead
+    if not m or int(m.group(1)) > (20 if home_kind else 24):  # a LAN /24 in code may well be the home network
         return False
     try:  # the network itself (10.2.0.0/16), not one machine written with its mask (192.168.40.156/24)
         return ipaddress.ip_network(f"{matched}/{m.group(1)}", strict=True) is not None
@@ -327,7 +341,7 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
         if f.rule_id not in _SAMPLE_RULES or f.metadata.get("own"):
             continue  # your own names (private rules, tailnet names) are leaks even on a line that says "for example"
         if f.line_number not in example_lines:  # once per line: a line can hold hundreds of findings
-            example_lines[f.line_number] = bool(_EXAMPLE_WORDS.search(line) or _SAMPLE_LINE.search(line))
+            example_lines[f.line_number] = bool(_example_words(line) or _SAMPLE_LINE.search(line))
         if example_lines[f.line_number]:
             why = "example"
         elif program and f.rule_id != "homelab-lan-ip" and f.rule_id in _NETWORK_RULES and (
@@ -751,7 +765,7 @@ class CustomRulesEngine:
         findings: list[Finding] = []
         suppressed = 0
         in_tests = matches_any_glob(rel_path, self.test_globs)
-        in_docs = _DOCS_FILE.search(rel_path) is not None
+        in_docs = _DOCS_FILE.search(rel_path) is not None or _SCANNER_CONFIG.search(rel_path) is not None
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:
                 continue
@@ -1108,14 +1122,14 @@ class CustomRulesEngine:
                 rule = self._match_ip(ip_str)
                 if rule is None or self._names_whole_range(rule, ip_str, line[match.end(1):]):
                     continue
-                if _is_version_number(line, match.start(1), match.end(1)) or (svg and _svg_numbers(line)):
+                if _is_version_number(line, match.start(1), match.end(1)) or (svg and _in_svg_drawing(line, match.start(1))):
                     continue
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1
                     continue
                 severity = self._ip_severity(rule, ip_str)
                 if rule.builtin and rule.rule_id == "homelab-lan-ip" and (
-                        _is_large_pool(ip_str, line[match.end(1):]) or _EXAMPLE_WORDS.search(line)):
+                        _is_large_pool(ip_str, line[match.end(1):]) or _example_words(line)):
                     severity = Severity.INFO.value  # a /16 pool for containers or VPN clients, or an address given as an example
                 findings.append(
                     Finding(

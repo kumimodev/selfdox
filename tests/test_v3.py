@@ -946,3 +946,24 @@ def test_hostile_lines_stay_fast(plain_engine: CustomRulesEngine) -> None:
             start = time.perf_counter()
             plain_engine.scan_bytes(path, f"{text}\n".encode())
             assert time.perf_counter() - start < 1.0, (path, text[:20])
+
+
+def test_fresh_set_e(plain_engine: CustomRulesEngine) -> None:
+    """Benign unit-test mocks for what the fifth fresh set showed, and the real leaks it must keep."""
+    # kept: an address in a diagram's text, a home folder in a bench script, a home IPv6 prefix in code,
+    # internal names under your own domain
+    svg = '<text x="70" y="828" class="label">NAS 192.168.37.21</text><text x="70" y="852">PoE switch</text>'
+    assert _levels(plain_engine, "docs/network.svg", svg, "homelab-lan-ip") == ["warning"]
+    assert _levels(plain_engine, "docs/icon.svg", '<path d="M10.5 3.2 4.7-1.8 10.7.9.4 1.6.8z"/>', "homelab-lan-ip") == []
+    assert _levels(plain_engine, "bench/plot.py", 'src = "/home/quillhome/gpu_bench.log"', "homelab-local-path") == ["warning"]
+    assert _levels(plain_engine, "scripts/deploy_acl.py", "RULE = b' fd3b:9a41:c07e:1::/64'", "homelab-ipv6-ula") == ["warning"]
+    assert _levels(plain_engine, "AGENTS.md", "open https://udm.local.quillhome.net now", "homelab-local-domain") == ["warning"]
+    # quiet: placeholders and defaults
+    assert _levels(plain_engine, "readme.md", "Tiene que mostrar /home/tu_usuario/.local/share", "homelab-local-path") == []
+    assert _levels(plain_engine, "compose.yaml", "URL: ${URL:-http://truenas.local:7272}", "homelab-local-domain") == []
+    assert _levels(plain_engine, "main.tf", 'address_prefix = "10.0.1.0/24"', "homelab-lan-ip") == ["info"]
+    assert _levels(plain_engine, "compose.yml", "#     - ./volumes/threadfin:/home/threadfin/conf", "homelab-local-path") == ["info"]
+    assert _levels(plain_engine, "README.md", "填要連的網段，例如 `192.168.10.0/24`", "homelab-lan-ip") == ["info"]
+    assert _levels(plain_engine, "SETUP.md", "https://your-machine.user-xxxxx.ts.net/git", "homelab-tailnet-domain") == []
+    gl = "'''^token\": \"b901f3c2a7d84e5f9a0b1c2d3e4f5a6b\"$''',"
+    assert _levels(plain_engine, ".gitleaks.toml", gl, "secret-generic-assignment") in ([], ["info"])
