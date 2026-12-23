@@ -69,6 +69,16 @@ def fix_hint(rule_id: str, embedded: bool = False) -> str | None:
     return next((hint for prefix, hint in FIX_HINTS if rule_id.startswith(prefix)), None)
 
 
+def finding_hint(rule_id: str, checker: str, embedded: bool = False) -> str:
+    """The fix line for any finding, with a sensible default where no rule-specific hint exists."""
+    hint = fix_hint(rule_id, embedded)
+    if hint:
+        return hint
+    if checker in ("gitleaks", "trufflehog", "secrets"):
+        return "If it is a real key, revoke it first (it may already be copied), then load it from an environment variable"
+    return "Remove it, or replace it with a placeholder"
+
+
 def use_color(stream: TextIO | None = None) -> bool:
     if os.environ.get("NO_COLOR"):
         return False

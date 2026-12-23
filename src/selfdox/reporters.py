@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from typing import Any
 from urllib.parse import quote
@@ -10,7 +11,7 @@ from urllib.parse import quote
 from . import __version__
 from .models import Finding, ScanResult, Severity
 from .secrets import fingerprint
-from .ui import Style, fix_hint, plural, render_groups, safe
+from .ui import Style, finding_hint, plural, render_groups, safe
 
 
 def format_text(
@@ -92,6 +93,16 @@ def _sarif_uri(finding: Finding) -> str:
     return quote(finding.file_path)
 
 
+DOCS_URL = "https://github.com/kumimodev/selfdox/blob/main/docs/detectors.md"
+# GitHub turns this score into Critical / High / Medium / Low in the Security tab.
+_SECURITY_SEVERITY = {"error": "8.0", "warning": "5.0", "info": "2.0"}
+
+
+def _rule_name(f: Finding) -> str:
+    """"Private network address" from "Private network address: 192.168.1.4": the kind, never the value."""
+    return f.message.split(":", 1)[0].split(" (found by", 1)[0].strip()[:120] or f.rule_id
+
+
 def format_sarif(result: ScanResult) -> str:
     """Emit SARIF 2.1.0 JSON for GitHub Code Scanning / security tab."""
     grouped: dict[str, list[Finding]] = defaultdict(list)
@@ -107,11 +118,18 @@ def format_sarif(result: ScanResult) -> str:
         sarif_results: list[dict[str, Any]] = []
         for f in checker_findings:
             if f.rule_id not in rules_map:
+                name = _rule_name(f)
+                hint = finding_hint(f.rule_id, f.checker, bool(f.metadata.get("embedded")))
                 rules_map[f.rule_id] = {
                     "id": f.rule_id,
-                    "shortDescription": {"text": f.rule_id},
-                    "help": {"text": fix_hint(f.rule_id, bool(f.metadata.get("embedded"))) or "Remove or replace the value."},
+                    "name": "".join(w.capitalize() for w in re.split(r"[^A-Za-z0-9]+", f.rule_id) if w),
+                    "shortDescription": {"text": name},
+                    "help": {"text": f"How to fix: {hint}",
+                             "markdown": f"**How to fix:** {hint}\n\nWhat each finding means: [{DOCS_URL}]({DOCS_URL})"},
+                    "helpUri": DOCS_URL,
                     "defaultConfiguration": {"level": _sarif_level(f.severity)},
+                    "properties": {"tags": ["security", "privacy"],
+                                   "security-severity": _SECURITY_SEVERITY.get(f.severity, "2.0")},
                 }
             sarif_results.append(
                 {
@@ -140,6 +158,7 @@ def format_sarif(result: ScanResult) -> str:
                     "driver": {
                         "name": f"selfdox:{checker_name}",
                         "version": __version__,
+                        "informationUri": "https://github.com/kumimodev/selfdox",
                         "rules": list(rules_map.values()),
                     }
                 },

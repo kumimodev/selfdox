@@ -48,9 +48,11 @@ Here is part of the result for the two made-up projects in the animation:
   📁 What a stranger could write about you
 
     Who            Goes by Marjorie Quill and nightowl.
-    Where          Was within a few kilometres of 48.9, -2.3 when a photo was taken.
-                   Was in time zone UTC+09:00 (Japan, Korea) from 16 to 21 March 2026: probably travelling.
-    Daily life     Makes 100% of commits in the evenings or at weekends, so probably has a day job.
+    Where          Was within a few kilometres of 48.9, -2.3 when a photo
+                   was taken. Was in time zone UTC+09:00 (Japan, Korea)
+                   from 16 to 21 March 2026: probably travelling.
+    Daily life     Makes 100% of commits in the evenings or at weekends,
+                   so probably has a day job.
 ```
 
 ```bash

@@ -14,7 +14,7 @@ from . import __version__
 from .exposure import FACT_LABELS, RepoExposure, find_links, grade
 from .models import Finding, ScanResult
 from .reporters import _escape_gha, format_sarif
-from .ui import fix_hint, group_findings, location, plural, safe
+from .ui import finding_hint, group_findings, location, plural, safe
 
 _DOT = {"error": "🔴", "warning": "🟠", "info": "🔵"}
 _DOCS = "https://github.com/kumimodev/selfdox/blob/main/docs"
@@ -133,12 +133,7 @@ def _table(groups: list[list[Finding]], limit: int) -> list[str]:
 
 
 def _hint(f: Finding) -> str:
-    hint = fix_hint(f.rule_id, bool(f.metadata.get("embedded")))
-    if hint:
-        return hint
-    if f.checker in ("gitleaks", "trufflehog", "secrets"):
-        return "If it is a real key, revoke it first (it may already be copied), then load it from an environment variable"
-    return "Remove it, or replace it with a placeholder"
+    return finding_hint(f.rule_id, f.checker, bool(f.metadata.get("embedded")))
 
 
 _COLLAPSE = 4  # this many different values of one kind become a single row

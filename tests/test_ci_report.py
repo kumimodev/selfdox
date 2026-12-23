@@ -187,3 +187,19 @@ def test_annotations_say_when_github_hides_some(temp_git_repo, monkeypatch, caps
     out = capsys.readouterr().out.splitlines()
     assert sum(line.startswith("::warning ") for line in out) >= 11
     assert out[-1].startswith("::notice title=selfdox::") and "job summary lists every one" in out[-1]
+
+
+def test_sarif_rules_have_plain_names_help_and_severity() -> None:
+    import json as _json
+
+    from selfdox.models import Finding, ScanResult
+    from selfdox.reporters import format_sarif
+
+    result = ScanResult()  # benign unit-test mock finding
+    result.findings.append(Finding(checker="homelab-guard", rule_id="homelab-lan-ip", severity="warning",
+                                   file_path="a.sh", line_number=2, message="Private network address: 192.0.2.4"))
+    rule = _json.loads(format_sarif(result))["runs"][0]["tool"]["driver"]["rules"][0]
+    assert rule["shortDescription"]["text"] == "Private network address"
+    assert "192.0.2.4" not in _json.dumps(rule)
+    assert rule["properties"]["security-severity"] == "5.0" and "security" in rule["properties"]["tags"]
+    assert rule["help"]["text"].startswith("How to fix: ") and rule["helpUri"].endswith("docs/detectors.md")
