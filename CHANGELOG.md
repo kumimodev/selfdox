@@ -3,6 +3,7 @@
 ## Not released yet
 
 ### Fixed
+- The commit check now checks who the commit will be signed by before it is made: the git config, `--author` and `GIT_AUTHOR_*` all count. Another brand's identity, a blocked identity, or a machine name in the address (`me@my-laptop.local`) stops the commit. Before, these were only caught at push. A personal address you use on purpose is not mentioned on every commit.
 - A brand's own repo no longer blocks the brand's own addresses. selfdox now knows a repo belongs to a brand when the account that owns it (`github.com/<brand>/...`) matches that brand. There, commits from the brand's domain or its GitHub noreply address pass, and the brand's name in front of a personal address is still blocked. Every other brand mentioned in such a repo is reported. Turn this off with `brand_separation.infer_repo_brand: false`, or set `repo_brand` yourself.
 - Brand warnings say which word made a brand count, such as `Brand Gamma (from 'ブランドガンマ')`. A brand can match a nickname that looks nothing like its name, and the old message sent people looking for the name.
 

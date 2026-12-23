@@ -131,3 +131,20 @@ def test_own_brand_address_is_not_blocked_but_a_personal_one_is(tmp_path) -> Non
              GIT_AUTHOR_EMAIL=email, GIT_COMMITTER_NAME="Brand Beta", GIT_COMMITTER_EMAIL=email)
     blocked = [f.snippet for f in GitIdentityChecker(cfg).check(repo) if f.rule_id == "identity-blocked"]
     assert blocked == ["Brand Beta <brand-beta.fan@gmail.com>"]
+
+
+def test_commit_check_stops_a_wrong_author_before_the_commit_exists(tmp_path) -> None:
+    """Benign unit-test mock: a staged commit by another brand's identity is blocked at commit time."""
+    repo = _brand_repo(tmp_path, "brand-beta")
+    (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    cfg = load_config(repo_root=repo)
+    cfg.raw["brand_separation"]["brands"]["brand-alpha"]["patterns"].append(r"(?i)alpha-dev")
+    scan = Scanner(cfg, run_oss=False)
+    for email, blocked in (("1+alpha-dev@users.noreply.github.com", True), ("1+brand-beta@users.noreply.github.com", False)):
+        _git(repo, "config", "user.name", "Someone")
+        _git(repo, "config", "user.email", email)
+        result = scan.scan(repo, mode="diff")
+        hits = [f for f in result.findings if f.rule_id == "identity-cross-brand"]
+        assert bool(hits) == blocked, email
+        assert all(f.file_path == "git:the commit being made" for f in hits)

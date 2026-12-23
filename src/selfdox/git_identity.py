@@ -132,11 +132,31 @@ class GitIdentityChecker:
     def _brands_in(self, text: str) -> set[str]:
         return {key for key, pats in self.brands.items() if any(p.search(text) for p in pats)}
 
-    def check(self, repo_root: Path, rev_range: str | list[str] | None = None) -> list[Finding]:
+    def check_pending(self, repo_root: Path) -> list[Finding]:
+        """The identity the commit being made will carry (config, environment and --author all count),
+        so a wrong author is stopped before the commit exists, not only at push."""
+        if not self.enabled:
+            return []
+        idents = []
+        for var in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+            proc = subprocess.run(["git", "-C", str(repo_root), "var", var], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", check=False)
+            m = re.match(r"(.*?) <([^>]*)>", proc.stdout.strip()) if proc.returncode == 0 else None
+            if not m:
+                return []
+            idents.append((m.group(1), m.group(2)))
+        (an, ae), (cn, ce) = idents
+        decisive = ("identity-blocked", "identity-cross-brand", "identity-local-domain")  # not a note on every commit
+        return [f for f in self.check(repo_root, commits=[_Commit("0" * 40, an, ae, cn, ce, "")])
+                if f.rule_id.startswith(decisive)]
+
+    def check(self, repo_root: Path, rev_range: str | list[str] | None = None,
+              commits: list[_Commit] | None = None) -> list[Finding]:
         """Audit ``git log`` (optionally limited to ``rev_range``). Returns [] outside a git repo."""
         if not self.enabled:
             return []
-        commits = _read_commits(repo_root, self.max_commits, rev_range)
+        if commits is None:
+            commits = _read_commits(repo_root, self.max_commits, rev_range)
         if not commits:
             return []
 
@@ -150,7 +170,7 @@ class GitIdentityChecker:
                     checker="git-identity",
                     rule_id=rule_id,
                     severity=severity,
-                    file_path=f"git:{sha[:12]}",
+                    file_path="git:the commit being made" if sha == "0" * 40 else f"git:{sha[:12]}",
                     line_number=1,
                     message=message,
                     snippet=snippet,

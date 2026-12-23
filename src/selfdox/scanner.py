@@ -410,6 +410,9 @@ class Scanner:
                     t_stage = time.perf_counter_ns()
                     all_findings.extend(self.identity_checker.check(repo_root, rev_range))
                     timings["git_identity"] = time.perf_counter_ns() - t_stage
+                elif effective_mode == "diff" and not base_ref and is_git_repo(repo_root):
+                    # A staged commit: check who it will be signed by before it exists
+                    all_findings.extend(self.identity_checker.check_pending(repo_root))
 
             # 2. Battle-tested OSS Tools (gitleaks, trufflehog, ruff, semgrep, biome)
             if self.run_oss and file_paths:
