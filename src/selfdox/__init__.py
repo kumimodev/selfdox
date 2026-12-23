@@ -1,6 +1,6 @@
 """selfdox: find what your repositories reveal about you, before you publish them."""
 
-__version__ = "3.2.0"
+__version__ = "3.2.1"
 
 from .models import ExitCode, Finding, ScanResult, ScanStats, Severity
 

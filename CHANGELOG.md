@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 3.2.1
 
 ### Fixed
 - The commit check now checks who the commit will be signed by before it is made: the git config, `--author` and `GIT_AUTHOR_*` all count. Another brand's identity, a blocked identity, or a machine name in the address (`me@my-laptop.local`) stops the commit. Before, these were only caught at push. A personal address you use on purpose is not mentioned on every commit.
