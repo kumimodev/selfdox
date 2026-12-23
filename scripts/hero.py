@@ -44,7 +44,7 @@ def capture(page, scheme: str) -> str:
         svg.removeAttribute('id'); svg.removeAttribute('style');
         const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         bg.setAttribute('width', w); bg.setAttribute('height', h); bg.setAttribute('rx', 16);
-        bg.setAttribute('fill', css.getPropertyValue('--card').trim());
+        bg.setAttribute('fill', '#0a0b18');
         svg.prepend(bg);
         let order = 0;
         const delay = (el, t) => el.style.animationDelay = t.toFixed(2) + 's';
@@ -83,6 +83,11 @@ def main() -> None:
             shot.add_style_tag(content="main{max-width:900px;padding:0 4px}.dossier{margin:0}")
             out = ROOT / "docs" / f"dossier-{scheme}.png"
             shot.locator(".dossier").screenshot(path=str(out))
+            # The glow and gradients make a large PNG: 256 colours with dithering keep them smooth at a third of the size.
+            from PIL import Image
+
+            Image.open(out).convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT,
+                                                    dither=Image.Dither.FLOYDSTEINBERG).save(out, optimize=True)
             print(f"{out.relative_to(ROOT)}: {out.stat().st_size // 1024} KB")
 
 

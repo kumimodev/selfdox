@@ -8,6 +8,7 @@
   - A "generic" key guess from gitleaks inside tests is a note: it is a made-up value nearly every time. Named key types still warn or block.
   - A home folder of an account the same file creates (`useradd kuma` then `/home/kuma` in a Dockerfile) is not reported: it lives in a container.
   - A phone number in a translation file (the format example under a phone field) is a note.
+- The HTML report has a new look to match the README: dark glass panels, pink-to-cyan gradients and glowing links on the map. Labels are measured, so a long SSH key no longer spills out of its box. It prints in light colours. The README map and dossier pictures are redrawn from it (the dossier picture is 850 KB, compressed from 2.1 MB).
 - Security tab: each rule has a plain name ("Private network address", never the value), how to fix it, a link to what each finding means, and a severity GitHub shows as High, Medium or Low. Checked against the official SARIF 2.1.0 schema: 0 errors.
 - The terminal says when a folder is not a git repository, instead of "0 commits checked".
 - README timings measured again on a quiet 4-core machine: Flask's full history with every check about 4 s (3.7–3.8 s in three runs), FastAPI's about 16 s.
