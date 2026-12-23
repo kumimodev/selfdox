@@ -93,7 +93,8 @@ def _soften_project_defaults(findings: list[Finding]) -> None:
     if not defaults:
         return
     for f in findings:
-        if f.severity != "info" and f.checker == "homelab-guard" and f.metadata.get("matched") in defaults:
+        if f.severity != "info" and f.checker == "homelab-guard" and f.metadata.get("matched") in defaults and (
+                not f.metadata.get("own")):
             f.severity = "info"
             f.metadata["softened"] = "the project's own default"
 

@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from . import code_privacy
-from .config import Config
+from .config import DEFAULT_CONFIG, Config
 from .file_metadata import MAX_METADATA_BYTES, embedded_text, has_metadata_support, scan_metadata
 from .models import Finding, Severity
 from .pii import find_pii, is_mock_line, mask_pii, rules_in
@@ -83,6 +83,7 @@ class _CompiledCidrRule:
     rule_id: str
     severity: str
     message: str
+    builtin: bool = True  # False for rules from your own settings: never softened as samples
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class _CompiledRegexRule:
     pattern: re.Pattern[str]
     message: str
     requires: tuple[str, ...] = ()  # literals, one of which must be present; cheaper than the regex
+    builtin: bool = True  # False for rules from your own settings: never softened as samples
 
     def in_text(self, text: str) -> bool:
         return (not self.requires or any(r in text for r in self.requires)) and self.pattern.search(text) is not None
@@ -190,7 +192,10 @@ _SAMPLE_LINE = re.compile(
 # Program code (not settings): addresses in its comments and the ranges it defines are documentation and constants.
 _PROGRAM_FILE = re.compile(r"(?i)\.(?:m?[jt]sx?|cjs|vue|svelte|py|go|rs|java|kt|cs|swift|rb|php|dart|scala|c|cc|cpp|h|hpp|m|mm)$")
 _COMMENT_START = re.compile(r"^\s*(?://|#(?!!|\s*(?:define|include|if|ifdef|ifndef|elif|else|endif|undef|pragma)\b)|/?\*|--|;)")
+_DEFAULT_HOMELAB: dict = DEFAULT_CONFIG.get("homelab_leaks") or {}
 _NETWORK_RULES = frozenset({"homelab-lan-ip", "homelab-tailscale-ip", "homelab-ipv6-ula"})
+# Only the built-in generic checks can be softened as samples; rules from your own settings never are.
+_SAMPLE_RULES = _NETWORK_RULES | {"homelab-local-path", "homelab-windows-user-path", "homelab-local-domain"}
 # Third-party licence lists name other people, not the owner.
 _THIRD_PARTY_FILE = re.compile(r"(?i)(?:^|/)(?:NOTICES?(?:\.\w+)?|THIRD[-_ ]?PARTY[^/]*|third_party/|vendor/|node_modules/"
                                r"|ACKNOWLEDG[^/]*|CREDITS(?:\.\w+)?)$|(?:^|/)(?:third_party|vendor|node_modules)/"
@@ -308,8 +313,8 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
         line = lines[f.line_number - 1]
         matched = str(f.metadata.get("matched") or "")
         why = ""
-        if f.rule_id == "homelab-tailnet-domain":
-            continue  # a tailnet name is unique to its owner, even when given "for example"
+        if f.rule_id not in _SAMPLE_RULES or f.metadata.get("own"):
+            continue  # your own names (private rules, tailnet names) are leaks even on a line that says "for example"
         if _EXAMPLE_WORDS.search(line) or _SAMPLE_LINE.search(line):
             why = "example"
         elif program and f.rule_id != "homelab-lan-ip" and f.rule_id in _NETWORK_RULES and (
@@ -447,6 +452,7 @@ class CustomRulesEngine:
                     rule_id=str(item.get("rule_id", "homelab-ip")),
                     severity=str(item.get("severity", "error")),
                     message=str(item.get("message", f"Internal IP in {item['cidr']} detected")),
+                    builtin=item in _DEFAULT_HOMELAB.get("cidrs", []),
                 )
             )
 
@@ -463,6 +469,7 @@ class CustomRulesEngine:
                 pattern=re.compile(item["pattern"]),
                 message=str(item.get("message", "Homelab hostname detected")),
                 requires=_as_tuple(item.get("requires")),
+                builtin=item in _DEFAULT_HOMELAB.get("hostnames", []),
             )
             for item in (hl.get("hostnames") or [])
         ]
@@ -474,6 +481,7 @@ class CustomRulesEngine:
                 pattern=re.compile(item["pattern"]),
                 message=str(item.get("message", "Homelab local path detected")),
                 requires=_as_tuple(item.get("requires")),
+                builtin=item in _DEFAULT_HOMELAB.get("paths", []),
             )
             for item in (hl.get("paths") or [])
         ]
@@ -670,7 +678,7 @@ class CustomRulesEngine:
         if findings and _VENDORED.search(rel_path):
             for f in findings:  # someone else's theme or library: its author's folders and addresses, not yours
                 if (f.checker != "secrets" or f.rule_id == "secret-generic-assignment") and not f.rule_id.startswith(
-                        "yours-") and f.severity != "info":
+                        "yours-") and not f.metadata.get("own") and f.severity != "info":
                     f.severity, f.metadata["softened"] = "info", "someone else's code"
         return findings, suppressed
 
@@ -1092,7 +1100,8 @@ class CustomRulesEngine:
                     suppressed += 1
                     continue
                 severity = self._ip_severity(rule, ip_str)
-                if rule.rule_id == "homelab-lan-ip" and (_is_large_pool(ip_str, line[match.end(1):]) or _EXAMPLE_WORDS.search(line)):
+                if rule.builtin and rule.rule_id == "homelab-lan-ip" and (
+                        _is_large_pool(ip_str, line[match.end(1):]) or _EXAMPLE_WORDS.search(line)):
                     severity = Severity.INFO.value  # a /16 pool for containers or VPN clients, or an address given as an example
                 findings.append(
                     Finding(
@@ -1104,7 +1113,7 @@ class CustomRulesEngine:
                         column=match.start(1) + 1,
                         message=f"{rule.message}: {ip_str}",
                         snippet=excerpt(line, match.start()),
-                        metadata={"matched": ip_str, "cidr": str(rule.network)},
+                        metadata={"matched": ip_str, "cidr": str(rule.network), **({} if rule.builtin else {"own": True})},
                     )
                 )
 
@@ -1132,7 +1141,8 @@ class CustomRulesEngine:
                         column=match.start(1) + 1,
                         message=f"{rule.message} (templated subnet): {template}",
                         snippet=excerpt(line, match.start()),
-                        metadata={"matched": template, "cidr": str(rule.network), "templated": True},
+                        metadata={"matched": template, "cidr": str(rule.network), "templated": True,
+                                  **({} if rule.builtin else {"own": True})},
                     )
                 )
 
@@ -1155,7 +1165,7 @@ class CustomRulesEngine:
                         column=match.start(1) + 1,
                         message=f"{rule.message}: {ip_str}",
                         snippet=excerpt(line, match.start()),
-                        metadata={"matched": ip_str, "cidr": str(rule.network)},
+                        metadata={"matched": ip_str, "cidr": str(rule.network), **({} if rule.builtin else {"own": True})},
                     )
                 )
 
@@ -1177,7 +1187,7 @@ class CustomRulesEngine:
                             column=match.start(part) + 1,
                             message=f"{hrule.message}: {match.group(part)}",
                             snippet=excerpt(line, match.start(part)),
-                            metadata={"matched": match.group(part)},
+                            metadata={"matched": match.group(part), **({} if hrule.builtin else {"own": True})},
                         )
                     )
 
@@ -1201,7 +1211,7 @@ class CustomRulesEngine:
                             column=match.start() + 1,
                             message=f"{prule.message}: {match.group(0)}",
                             snippet=excerpt(line, match.start()),
-                            metadata={"matched": match.group(0)},
+                            metadata={"matched": match.group(0), **({} if prule.builtin else {"own": True})},
                         )
                     )
 
@@ -1237,7 +1247,7 @@ class CustomRulesEngine:
 
     def _ip_severity(self, rule: _CompiledCidrRule, ip_str: str) -> str:
         addr = ipaddress.ip_address(ip_str)
-        if not rule.rule_id.startswith("yours-") and any(
+        if rule.builtin and not rule.rule_id.startswith("yours-") and any(
             addr.version == net.version and addr in net for net in self.generic_networks
         ):
             return Severity.INFO.value

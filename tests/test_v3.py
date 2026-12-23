@@ -914,3 +914,23 @@ def test_cargo_orig_is_not_a_backup() -> None:
 def test_ci_service_identity_is_not_a_machine(tmp_path: Path) -> None:
     from selfdox import git_identity
     assert "gitlab" in git_identity._MEANINGLESS_DOMAINS
+
+
+def test_your_own_rules_are_never_softened_as_samples(tmp_path: Path) -> None:
+    """Benign unit-test mocks: a private rules file that reuses built-in rule names for the owner's own network."""
+    private = tmp_path / "private.yaml"
+    private.write_text(
+        "homelab_leaks:\n"
+        "  cidrs:\n"
+        "    - {cidr: 192.168.77.0/24, rule_id: homelab-lan-ip, severity: error, message: My home network}\n"
+        "  paths:\n"
+        "    - {pattern: '/home/quillhome\\b', rule_id: homelab-local-path, severity: error, message: My login}\n"
+        "  hostnames:\n"
+        "    - {pattern: '\\bquill-nas\\b', rule_id: homelab-node-hostname, severity: error, message: My NAS}\n"
+    )
+    engine = CustomRulesEngine(load_config(private_config=str(private), detect_self=False))
+    text = "e.g. usually reach quill-nas at 192.168.77.5 and /home/quillhome/media\n"
+    found = {(f.rule_id, f.severity) for f in engine.scan_bytes("docs/setup.md", text.encode())[0]}
+    assert ("homelab-lan-ip", "error") in found
+    assert ("homelab-local-path", "error") in found
+    assert ("homelab-node-hostname", "error") in found
