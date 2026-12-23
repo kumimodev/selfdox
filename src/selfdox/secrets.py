@@ -131,10 +131,18 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         return True
     if value.startswith("$") or re.search(r"\$[{(]|\{\{|%\(|\w\(|\{\w*\}", value):
         return False  # template, variable or function call
+    # A blockchain address (0x + 40 hex: a token contract, a wallet) is public by design. Private keys are 64 hex.
+    if re.fullmatch(r"0x[0-9a-fA-F]{40}", value):
+        return False
     # Dotted identifiers, URLs, paths and plain slugs are config references, not credentials.
     if re.match(r"(?i)^(?:https?:|/|\./|[a-z_]+\.[a-z_.]+$|[a-z]+(?:[-_][a-z0-9]+)+$)", value):
         return False
     return entropy(value) >= 3.5
+
+
+# The setting's name ends in a word for something public: an address, a label or a location, not a credential.
+_PUBLIC_NAME = re.compile(r"(?i)(?:address|addr|contract|symbol|decimals|name|label|type|url|uri|endpoint|path|file|"
+                          r"header|field|param|ttl|expir\w*|length|limit|count)[\"']?\s*(?::|=|:=|=>)\s*[\"']?$")
 
 
 def find_secrets(line: str, rules: Sequence[SecretRule] = SECRET_RULES) -> Iterator[SecretMatch]:
@@ -149,6 +157,8 @@ def find_secrets(line: str, rules: Sequence[SecretRule] = SECRET_RULES) -> Itera
             start, end = m.span(idx)
             if any(start < e and s < end for s, e in taken) or not _plausible(rule, m.group(idx)):
                 continue
+            if rule.rule_id == "secret-generic-assignment" and _PUBLIC_NAME.search(line[m.start():start]):
+                continue  # tokenAddress, secretName, apiKeyUrl: a name for something public, not the credential
             taken.append((start, end))
             yield SecretMatch(rule, m.group(idx), start, end)
 

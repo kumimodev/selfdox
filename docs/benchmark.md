@@ -9,10 +9,10 @@ installed and no personal rules. Last run: 23 Dec 2026.
 | fastapi/fastapi | 3,304 | 0 | 23 |
 | immich-app/immich | 3,769 | 1 | 14 |
 | louislam/uptime-kuma | 964 | 0 | 9 |
-| trailofbits/algo | 292 | 0 | 32 |
+| trailofbits/algo | 292 | 0 | 31 |
 | geerlingguy/ansible-for-devops | 237 | 2 | 2 |
 | onedr0p/cluster-template | 177 | 0 | 2 |
-| tailscale/tailscale | 3,267 | 0 | 87 |
+| tailscale/tailscale | 3,267 | 0 | 79 |
 | mathiasbynens/dotfiles | 36 | 0 | 0 |
 | holman/dotfiles | 73 | 0 | 1 |
 | thoughtbot/dotfiles | 83 | 0 | 0 |
@@ -23,9 +23,9 @@ installed and no personal rules. Last run: 23 Dec 2026.
 **3 blocking results in 14 repositories, and all 3 are real private keys** that their projects committed on purpose as
 examples. Placeholder names such as `tail1234.ts.net`, sample keys in tests and docs, and generic addresses only warn.
 
-Warnings fell from 580 to 283 in 3.1.x without losing a real finding: addresses every installation of a tool shares
-(such as Vagrant's 192.168.56.x and Docker Toolbox's 192.168.99.100), key guesses inside tests, and Rust unit tests are
-now notes.
+Warnings fell from 580 to 274 in 3.1.x without losing a real finding: addresses every installation of a tool shares
+(such as Vagrant's 192.168.56.x and Docker Toolbox's 192.168.99.100), key guesses inside tests, Rust unit tests and
+addresses given as examples are now notes.
 
 Warnings are worth a look but do not stop a commit. They include the home folders left in the Data Science Handbook's
 notebook outputs, and the real internal addresses and hardware addresses two homelab repositories publish on purpose.

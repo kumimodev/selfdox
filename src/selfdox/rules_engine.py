@@ -181,6 +181,9 @@ def is_archive_path(rel_path: str) -> bool:
     return any(lower.endswith(ext) for ext in _ARCHIVE_EXTENSIONS)
 
 
+_EXAMPLE_WORDS = re.compile(r"(?i)\be\.\s?g\.|\bfor example\b|\bexample:|\bsuch as\b|\bz\.\s?b\.|\bp\.\s?ex\.")
+
+
 def _is_large_pool(ip_str: str, rest: str) -> bool:
     """"10.212.0.0/16": a whole block handed out to containers, clusters or VPN clients. Home networks are /24."""
     m = re.match(r"/(\d{1,2})(?!\d)", rest)
@@ -907,8 +910,8 @@ class CustomRulesEngine:
                     suppressed += 1
                     continue
                 severity = self._ip_severity(rule, ip_str)
-                if rule.rule_id == "homelab-lan-ip" and _is_large_pool(ip_str, line[match.end(1):]):
-                    severity = Severity.INFO.value  # a /16 pool for containers or VPN clients, not a home network
+                if rule.rule_id == "homelab-lan-ip" and (_is_large_pool(ip_str, line[match.end(1):]) or _EXAMPLE_WORDS.search(line)):
+                    severity = Severity.INFO.value  # a /16 pool for containers or VPN clients, or an address given as an example
                 findings.append(
                     Finding(
                         checker="homelab-guard",

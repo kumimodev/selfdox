@@ -716,7 +716,8 @@ def test_a_large_address_pool_is_a_note() -> None:
 
     engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
     for text, severity in (("BOX_SUBNET_POOL=10.213.0.0/16", "info"), ("pool: 172.29.0.0/16", "info"),
-                           ("LAN=192.168.50.0/24", "warning"), ("server 10.213.4.7/16", "warning")):
+                           ("LAN=192.168.50.0/24", "warning"), ("server 10.213.4.7/16", "warning"),
+                           ("Requires a HUE_IP (e.g. '192.168.50.23')", "info"), ("nas = 192.168.50.23  # testing", "warning")):
         found = [f.severity for f in engine.scan_bytes("app.env", f"{text}\n".encode())[0] if f.rule_id == "homelab-lan-ip"]
         assert found == [severity], text
 
@@ -725,3 +726,23 @@ def test_terminal_says_when_a_folder_has_no_history(tmp_path, capsys) -> None:
     (tmp_path / "notes.txt").write_text("hello\n")
     main(["audit", str(tmp_path), "--no-self", "--private-config", "none"])
     assert "not a git repository, so no history" in capsys.readouterr().out
+
+
+def test_a_public_blockchain_address_is_not_a_secret() -> None:
+    """Benign unit-test mocks: a contract address is public; a 64-hex value next to 'secret' is not."""
+    from selfdox.secrets import find_secrets
+
+    address = 'tokenAddress: "0x83d1f7a9c2b4e6f8a0c1d3e5f7a9b2c4d6e8f0a1"'
+    key = 'secret: "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"'
+    assert [m.rule.rule_id for m in find_secrets(address)] == []
+    assert [m.rule.rule_id for m in find_secrets(key)] == ["secret-generic-assignment"]
+
+
+def test_a_setting_named_for_something_public_is_not_a_secret() -> None:
+    """Benign unit-test mocks."""
+    from selfdox.secrets import find_secrets
+
+    for line in ('burnTokenAddress: "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"',
+                 'SECRET_NAME = "prod/db/Credentials9x"', 'tokenUrl: "auth.example.org/oauth2/v1/t0ken"'):
+        assert [m.rule.rule_id for m in find_secrets(line)] == [], line
+    assert [m.rule.rule_id for m in find_secrets('api_token = "q8Zr2LmX4vT9wKp1Ns7Yd3Fh"')] == ["secret-generic-assignment"]
