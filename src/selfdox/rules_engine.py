@@ -957,6 +957,16 @@ class CustomRulesEngine:
             return [], 0, True
         return [], 0, True
 
+    def _brand_names_with_words(self, keys: list[str], words: dict[str, str]) -> str:
+        """"Brand A ('word'), Brand B ('word')": a brand can count because of a word that does not look like its name."""
+        out = []
+        for k in keys:
+            name, word = self.brands[k].display_name, words.get(k, "")
+            flat_word, flat_name = re.sub(r"\W|_", "", word.lower()), re.sub(r"\W|_", "", name.lower())
+            plain = not word or flat_name in flat_word or flat_word in flat_name
+            out.append(name if plain else f"{name} (from '{word}')")
+        return ", ".join(out)
+
     def _scan_brands(self, rel_path: str, lines: list[str]) -> tuple[list[Finding], int]:
         findings: list[Finding] = []
         suppressed = 0
@@ -964,6 +974,7 @@ class CustomRulesEngine:
 
         # Track first occurrence of each brand across the entire file for file-level mixing
         file_brand_first_line: dict[str, tuple[int, str]] = {}
+        brand_word: dict[str, str] = {}  # the word that made each brand count, so a report can say why
 
         for line_num, line in enumerate(lines, start=1):
             matched_brands: dict[str, int] = {}
@@ -972,6 +983,7 @@ class CustomRulesEngine:
                     m = pat.search(line)
                     if m:
                         matched_brands[key] = m.start() + 1
+                        brand_word.setdefault(key, m.group(0).strip()[:40])
                         break
 
             if not matched_brands:
@@ -990,7 +1002,7 @@ class CustomRulesEngine:
                 if self._is_line_suppressed(line, rule_id):
                     suppressed += 1
                 else:
-                    names = ", ".join(self.brands[k].display_name for k in sorted(matched_brands))
+                    names = self._brand_names_with_words(sorted(matched_brands), brand_word)
                     findings.append(
                         Finding(
                             checker="brand-separation",
@@ -1045,7 +1057,7 @@ class CustomRulesEngine:
             if not already_same_line:
                 ordered = sorted(file_brand_first_line.items(), key=lambda kv: kv[1][0])
                 second_line, second_snippet = ordered[1][1]
-                names = ", ".join(self.brands[k].display_name for k, _ in ordered)
+                names = self._brand_names_with_words([k for k, _ in ordered], brand_word)
                 findings.append(
                     Finding(
                         checker="brand-separation",

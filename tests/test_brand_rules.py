@@ -82,3 +82,13 @@ def test_allow_paths_exempts_multi_brand_policy_doc() -> None:
         "Keep brand-alpha.example, brand-beta, and Brand Gamma (ブランドガンマ) separate.",
     )
     assert findings == []
+
+
+def test_brand_messages_name_the_word_that_matched() -> None:
+    """A brand can count because of a nickname; the warning says which word, so nobody hunts for the brand's name."""
+    cfg = load_config(explicit_path=REPO_ROOT / "tests" / "synthetic-rules.yaml")
+    engine = CustomRulesEngine(cfg)
+    findings, _ = engine.scan_text("notes.md", "Thanks to brand-alpha.example and ブランドガンマ for the help.\n")
+    msg = next(f.message for f in findings if f.rule_id == "brand-cross-contamination")
+    assert "Brand Gamma (from 'ブランドガンマ')" in msg
+    assert "Brand Alpha," in msg or msg.rstrip(")").endswith("Brand Alpha")  # its own name is not repeated

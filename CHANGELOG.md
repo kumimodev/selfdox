@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+### Fixed
+- Brand warnings say which word made a brand count, such as `Brand Gamma (from 'ブランドガンマ')`. A brand can match a nickname that looks nothing like its name, and the old message sent people looking for the name.
+
 ## 3.2.0
 
 ### Fixed
