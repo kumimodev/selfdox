@@ -92,3 +92,42 @@ def test_brand_messages_name_the_word_that_matched() -> None:
     msg = next(f.message for f in findings if f.rule_id == "brand-cross-contamination")
     assert "Brand Gamma (from 'ブランドガンマ')" in msg
     assert "Brand Alpha," in msg or msg.rstrip(")").endswith("Brand Alpha")  # its own name is not repeated
+
+
+def _git(repo, *args, **env):
+    import os
+    import subprocess
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env={**os.environ, **env})
+
+
+def _brand_repo(tmp_path, owner: str):
+    """A benign unit-test mock repo under github.com/<owner>/, with synthetic brands only."""
+    repo = tmp_path / "site"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    _git(repo, "remote", "add", "origin", f"https://github.com/{owner}/site.git")
+    rules = (REPO_ROOT / "tests" / "synthetic-rules.yaml").read_text(encoding="utf-8")
+    (repo / ".selfdox.yaml").write_text(rules, encoding="utf-8")
+    return repo
+
+
+def test_repo_brand_comes_from_the_owning_account(tmp_path) -> None:
+    repo = _brand_repo(tmp_path, "brand-beta")
+    assert load_config(repo_root=repo).brand_separation["repo_brand"] == "brand-beta"
+    assert load_config(repo_root=_brand_repo(tmp_path / "x", "someone")).brand_separation["repo_brand"] is None
+    assert load_config(repo_root=repo, repo_brand_override="none").brand_separation["repo_brand"] is None
+
+
+def test_own_brand_address_is_not_blocked_but_a_personal_one_is(tmp_path) -> None:
+    from selfdox.git_identity import GitIdentityChecker
+
+    repo = _brand_repo(tmp_path, "brand-beta")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    cfg = load_config(repo_root=repo)
+    cfg.raw["git_identity"]["blocked_patterns"] = [r"(?i)brand-beta"]
+    for email in ("noreply@brand-beta.example", "123+brand-beta@users.noreply.github.com", "brand-beta.fan@gmail.com"):
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "benign mock commit", GIT_AUTHOR_NAME="Brand Beta",
+             GIT_AUTHOR_EMAIL=email, GIT_COMMITTER_NAME="Brand Beta", GIT_COMMITTER_EMAIL=email)
+    blocked = [f.snippet for f in GitIdentityChecker(cfg).check(repo) if f.rule_id == "identity-blocked"]
+    assert blocked == ["Brand Beta <brand-beta.fan@gmail.com>"]

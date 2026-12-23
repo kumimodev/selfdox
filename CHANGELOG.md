@@ -3,6 +3,7 @@
 ## Not released yet
 
 ### Fixed
+- A brand's own repo no longer blocks the brand's own addresses. selfdox now knows a repo belongs to a brand when the account that owns it (`github.com/<brand>/...`) matches that brand. There, commits from the brand's domain or its GitHub noreply address pass, and the brand's name in front of a personal address is still blocked. Every other brand mentioned in such a repo is reported. Turn this off with `brand_separation.infer_repo_brand: false`, or set `repo_brand` yourself.
 - Brand warnings say which word made a brand count, such as `Brand Gamma (from 'ブランドガンマ')`. A brand can match a nickname that looks nothing like its name, and the old message sent people looking for the name.
 
 ## 3.2.0

@@ -182,6 +182,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "wrong_context_severity": "error",
         "check_file_level_mixing": True,
         "repo_brand": None,
+        "infer_repo_brand": True,  # a repo under a brand's own account (github.com/<brand>/...) belongs to that brand
         "allow_paths": [],
         # No brands by default: `selfdox init` or a private overlay defines yours.
         "brands": {},
@@ -648,6 +649,12 @@ def load_config(
 
         merged = _extend_overlay(merged, identity_overlay(quick_identity()))
 
+    if (repo_brand_override is None and repo_root is not None and not merged["brand_separation"].get("repo_brand")
+            and merged["brand_separation"].get("infer_repo_brand", True)):
+        guessed = _brand_from_remote(repo_root, merged["brand_separation"].get("brands") or {})
+        if guessed:
+            merged["brand_separation"]["repo_brand"] = guessed
+            merged["brand_separation"]["repo_brand_source"] = "remote"
     if repo_brand_override is not None:
         if repo_brand_override.lower() in ("none", "neutral", ""):
             merged["brand_separation"]["repo_brand"] = None
@@ -657,6 +664,34 @@ def load_config(
     _validate_config(merged)
     _validate_rules(merged)
     return Config(raw=merged, source_path=source_path, overlay_paths=applied)
+
+
+def _brand_from_remote(repo_root: Path, brands: dict[str, Any]) -> str | None:
+    """The brand whose patterns match the account that owns the repo (github.com/<owner>/...), if exactly one does.
+
+    A repo under a brand's own account belongs to that brand: its own names are not leaks there, and every other
+    brand's are."""
+    import subprocess
+
+    try:
+        url = subprocess.run(["git", "-C", str(repo_root), "remote", "get-url", "origin"], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
+    if not url or not m:
+        return None
+    owner = m.group(1)
+    hits = []
+    for key, bdef in brands.items():
+        for pat in (bdef or {}).get("patterns") or []:
+            try:
+                if re.search(pat, owner):
+                    hits.append(key)
+                    break
+            except re.error:
+                continue
+    return hits[0] if len(hits) == 1 else None
 
 
 def _validate_config(cfg: dict[str, Any]) -> None:

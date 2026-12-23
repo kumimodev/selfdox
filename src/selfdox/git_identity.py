@@ -83,6 +83,14 @@ def _email_domain(email: str) -> str:
     return email.rsplit("@", 1)[1].lower() if "@" in email else ""
 
 
+def _address_owner(email: str) -> str:
+    """Who an address belongs to: the domain, or the account of a GitHub noreply address (123+name@users...)."""
+    local, _, domain = email.lower().rpartition("@")
+    if domain == "users.noreply.github.com":
+        return local.rpartition("+")[2]
+    return domain
+
+
 class GitIdentityChecker:
     """Compiles ``git_identity`` config and audits commit identities."""
 
@@ -180,7 +188,11 @@ class GitIdentityChecker:
                         f"Commits reveal an internal machine name ({domain})", identity,
                         {"role": role, "email_domain": domain},
                     )
-                for pat in () if allowed else self.blocked:  # an allowed address is this project's own
+                # The repo's own brand address (noreply@brand.example, 123+brand@users.noreply...) is not a leak here;
+                # the brand's name in front of a personal address still is.
+                own_brand = bool(self.repo_brand) and any(p.search(_address_owner(email))
+                                                          for p in self.brands.get(self.repo_brand, []))
+                for pat in () if allowed or own_brand else self.blocked:  # this project's own address or brand
                     if pat.search(identity):
                         if once("identity-blocked"):
                             emit(
