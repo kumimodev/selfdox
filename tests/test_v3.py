@@ -695,3 +695,27 @@ def test_addresses_tools_give_everyone_are_notes() -> None:
         found = [f.severity for f in engine.scan_bytes("notes.md", f"open http://{ip}:8080/docs\n".encode())[0]
                  if f.rule_id == "homelab-lan-ip"]
         assert found == [severity], ip
+
+
+def test_rust_unit_tests_in_the_source_file_count_as_tests() -> None:
+    """Benign unit-test mocks: a made-up host before and after #[cfg(test)]."""
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    code = (b'const UPSTREAM: &str = "http://media.home.arpa:8080";\n\n#[cfg(test)]\nmod tests {\n'
+            b'    #[test]\n    fn origin() { assert_eq!(origin("http://media.home.arpa:8080"), "x"); }\n}\n')
+    found = {f.line_number: f.severity for f in engine.scan_bytes("src/proxy.rs", code)[0] if f.rule_id.startswith("homelab")}
+    assert found.get(1) == "warning" and found.get(6) == "info"
+
+
+def test_a_large_address_pool_is_a_note() -> None:
+    """Benign unit-test mock ranges."""
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    for text, severity in (("BOX_SUBNET_POOL=10.213.0.0/16", "info"), ("pool: 172.29.0.0/16", "info"),
+                           ("LAN=192.168.50.0/24", "warning"), ("server 10.213.4.7/16", "warning")):
+        found = [f.severity for f in engine.scan_bytes("app.env", f"{text}\n".encode())[0] if f.rule_id == "homelab-lan-ip"]
+        assert found == [severity], text

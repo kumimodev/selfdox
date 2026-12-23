@@ -181,6 +181,32 @@ def is_archive_path(rel_path: str) -> bool:
     return any(lower.endswith(ext) for ext in _ARCHIVE_EXTENSIONS)
 
 
+def _is_large_pool(ip_str: str, rest: str) -> bool:
+    """"10.212.0.0/16": a whole block handed out to containers, clusters or VPN clients. Home networks are /24."""
+    m = re.match(r"/(\d{1,2})(?!\d)", rest)
+    if not m or not 8 <= int(m.group(1)) <= 16:
+        return False
+    try:
+        return ipaddress.ip_network(f"{ip_str}/{m.group(1)}", strict=True).network_address == ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+
+
+def _soften_inline_tests(findings: list[Finding], lines: list[str]) -> None:
+    """Rust keeps unit tests in the source file, after #[cfg(test)]: what is there is test data, as in a tests folder."""
+    start = next((n for n, line in enumerate(lines, 1) if line.strip().startswith("#[cfg(test)]")), None)
+    if start is None:
+        return
+    for f in findings:
+        if f.line_number < start or f.rule_id.startswith("yours-") or f.severity == "info":
+            continue
+        if f.checker == "secrets":
+            if f.severity == "error":
+                f.severity, f.metadata["softened"] = "warning", "sample location"
+        else:
+            f.severity = "info"
+
+
 # Interface text in other languages: a phone number there is the format example shown under a phone field.
 _TRANSLATION_FILE = re.compile(r"(?i)(?:^|/)(?:lang|langs|languages|locale|locales|i18n|l10n|translations?|messages)/"
                                r"|\.(?:po|pot|xliff|xlf|strings|resx|arb)$")
@@ -474,6 +500,8 @@ class CustomRulesEngine:
                 if f.checker != "secrets":
                     f.snippet = redact(f.snippet)
 
+        if findings and rel_path.endswith(".rs") and "#[cfg(test)]" in text:
+            _soften_inline_tests(findings, lines)
         return findings, suppressed
 
     def _scan_pii(self, rel_path: str, lines: list[str], text: str) -> tuple[list[Finding], int]:
@@ -878,11 +906,14 @@ class CustomRulesEngine:
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1
                     continue
+                severity = self._ip_severity(rule, ip_str)
+                if rule.rule_id == "homelab-lan-ip" and _is_large_pool(ip_str, line[match.end(1):]):
+                    severity = Severity.INFO.value  # a /16 pool for containers or VPN clients, not a home network
                 findings.append(
                     Finding(
                         checker="homelab-guard",
                         rule_id=rule.rule_id,
-                        severity=self._ip_severity(rule, ip_str),
+                        severity=severity,
                         file_path=rel_path,
                         line_number=line_num,
                         column=match.start(1) + 1,
