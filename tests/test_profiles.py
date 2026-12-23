@@ -306,3 +306,17 @@ def test_a_place_in_settings_is_a_dossier_line(tmp_path: Path) -> None:
     exposure.add_facts(r.facts, found)
     assert "Typed the coordinates ⟦48.9, 2.3⟧ into a settings file" in " ".join(line.text for line in dossier.write([r]))
     assert engine.scan_bytes("tests/fixtures/configuration.yaml", b"latitude: 48.85731\nlongitude: 2.29412\n")[0] == []
+
+
+@pytest.mark.parametrize(("path", "line", "zone"), [
+    ("server/notification-providers/sms.js", '                timeZone: "Asia/Tehran",', None),
+    ("src/date.ts", "const opts = { timeZone: 'Europe/Paris' };", None),
+    ("app/settings.py", "TIME_ZONE = 'Asia/Singapore'", "Asia/Singapore"),
+    ("src/server.js", "process.env.TZ = 'Asia/Tokyo'", "Asia/Tokyo"),
+    ("src/config.js", "timeZone: 'Europe/Berlin',", "Europe/Berlin"),
+    ("compose.yaml", "      TZ: Asia/Kuala_Lumpur", "Asia/Kuala_Lumpur"),
+])
+def test_time_zone_in_code_counts_only_as_a_setting(path: str, line: str, zone: str | None) -> None:
+    from selfdox.profiles import find_timezone
+
+    assert (find_timezone(line, path) or (None,))[0] == zone

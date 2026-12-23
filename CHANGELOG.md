@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+### Fixed
+- Half the noise gone: on the 14-project benchmark, warnings fell from 580 to 292 with the same 3 blocks (all real private keys). ansible-for-devops went from 106 warnings to 2, FastAPI from 101 to 23.
+  - Addresses that tools give everyone (Docker Toolbox 192.168.99.x, VirtualBox and Vagrant 192.168.56.x, k3s, MicroK8s, minikube, Podman, libvirt, Docker Desktop) are notes.
+  - A "generic" key guess from gitleaks inside tests is a note: it is a made-up value nearly every time. Named key types still warn or block.
+  - A home folder of an account the same file creates (`useradd kuma` then `/home/kuma` in a Dockerfile) is not reported: it lives in a container.
+  - A phone number in a translation file (the format example under a phone field) is a note.
+- The dossier no longer says you live in Tehran because code formats dates for an Iranian SMS service: in program code only a constant or environment setting (`TZ`, `TIME_ZONE`) counts as your time zone.
+- gitleaks and TruffleHog results read in plain words: "Possible API key or password", "Possible MongoDB key or password (found by TruffleHog)", instead of "Detected a Generic API Key" and "Trufflehog detected secret (MongoDB)".
+
 ## 3.1.0 (23 Dec 2026)
 
 ### New

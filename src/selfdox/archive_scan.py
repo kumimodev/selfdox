@@ -92,8 +92,8 @@ def parse_trufflehog_json(
                 severity=severity,
                 file_path=rel,
                 line_number=int(fs_meta.get("line", 1) or 1),
-                message=f"Trufflehog detected secret ({detector}) in "
-                + ("git history" if history else "archive/binary"),
+                message=f"Possible {detector} key or password in "
+                + ("git history" if history else "an archive or binary file") + " (found by TruffleHog)",
                 snippet=snippet,
                 metadata={
                     "source": "trufflehog",

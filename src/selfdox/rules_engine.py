@@ -181,6 +181,24 @@ def is_archive_path(rel_path: str) -> bool:
     return any(lower.endswith(ext) for ext in _ARCHIVE_EXTENSIONS)
 
 
+# Interface text in other languages: a phone number there is the format example shown under a phone field.
+_TRANSLATION_FILE = re.compile(r"(?i)(?:^|/)(?:lang|langs|languages|locale|locales|i18n|l10n|translations?|messages)/"
+                               r"|\.(?:po|pot|xliff|xlf|strings|resx|arb)$")
+_USERADD_LINE = re.compile(r"(?im)\b(?:useradd|adduser)\b([^\n]*)")
+_USER_SET = re.compile(r"(?im)(?:^\s*USER\s+|--chown=|\bchown\s+(?:-R\s+)?|\bsu\s+-\s+|\bsudo\s+-u\s+)([a-z_][a-z0-9_-]{0,31})\b")
+_NAME_TOKEN = re.compile(r"(?<![\w/-])[a-z_][a-z0-9_-]{0,31}(?![\w/])")
+
+
+def _users_created(text: str) -> set[str]:
+    """Accounts a Dockerfile or setup script makes for itself; their home folders are not a person's."""
+    if not any(word in text for word in ("useradd", "adduser", "USER", "chown", "su -", "sudo -u")):
+        return set()
+    names = {m.group(1) for m in _USER_SET.finditer(text)}
+    for m in _USERADD_LINE.finditer(text):
+        names.update(_NAME_TOKEN.findall(m.group(1).split("&&", 1)[0]))
+    return names
+
+
 class CustomRulesEngine:
     """Executes multi-brand separation and homelab IP/tailnet/path leak rules."""
 
@@ -363,7 +381,7 @@ class CustomRulesEngine:
                             message=f"{service} account number {account}: it leads straight to the account",
                             snippet=excerpt(line, column - 1)[:120], metadata={"matched": account, "service": service},
                         ))
-                zone = None if in_tests else find_timezone(line)
+                zone = None if in_tests else find_timezone(line, rel_path)
                 if zone and not self._is_line_suppressed(line, "config-timezone"):
                     findings.append(Finding(
                         checker="pii", rule_id="config-timezone", severity="info", file_path=rel_path,
@@ -465,6 +483,7 @@ class CustomRulesEngine:
         findings: list[Finding] = []
         suppressed = 0
         in_tests = matches_any_glob(rel_path, self.test_globs)
+        translated = _TRANSLATION_FILE.search(rel_path) is not None
         for line_num, line in enumerate(lines, start=1):
             for hit in find_pii(line, rules):
                 if self._is_line_suppressed(line, hit.rule.rule_id):
@@ -475,7 +494,8 @@ class CustomRulesEngine:
                     Finding(
                         checker="personal-data",
                         rule_id=hit.rule.rule_id,
-                        severity="info" if in_tests or is_mock_line(line) else hit.rule.severity,
+                        severity="info" if (in_tests or is_mock_line(line)
+                                            or (translated and hit.rule.rule_id == "personal-phone")) else hit.rule.severity,
                         file_path=rel_path,
                         line_number=line_num,
                         column=hit.start + 1,
@@ -846,6 +866,7 @@ class CustomRulesEngine:
         path_rules = [r for r in self.path_rules if r.in_text(text)]
         if not (ipv4_hit or template_hit or ipv6_hit or hostname_rules or path_rules):
             return findings, suppressed
+        made_here = _users_created(text) if path_rules else set()
 
         for line_num, line in enumerate(lines, start=1):
             # 1. IPv4 CIDR checks
@@ -947,6 +968,8 @@ class CustomRulesEngine:
                 for match in prule.pattern.finditer(line):
                     if self._is_benign_traversal(rel_path, line, match.start()):
                         continue
+                    if made_here and match.group(0).rstrip("/").rsplit("/", 1)[-1] in made_here:
+                        continue  # the file creates this account itself, so the folder lives in a container or VM
                     if self._is_line_suppressed(line, prule.rule_id):
                         suppressed += 1
                         continue

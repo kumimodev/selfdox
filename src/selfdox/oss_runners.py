@@ -7,6 +7,7 @@ and writes custom rules ONLY for multi-brand separation and homelab leaks.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from abc import ABC, abstractmethod
@@ -46,6 +47,19 @@ class OSSRunner(ABC):
         """Run the OSS tool and return (findings, error_message_if_tool_crashed)."""
 
 
+
+_TOOL_VERB = re.compile(r"(?i)^(?:detected|identified|discovered|found|uncovered)\s+(?:an?\s+)?(?:potential\s+|possible\s+)?")
+
+
+def plain_label(description: str) -> str:
+    """gitleaks' rule text in selfdox's words: "Detected a Generic API Key" -> "Possible API key or password"."""
+    label = _TOOL_VERB.sub("", description.split(",")[0].rstrip(".").strip())
+    if not label:
+        return "Possible key or password (found by gitleaks)"
+    if label.lower() in ("generic api key", "generic secret", "generic api token"):
+        return "Possible API key or password"
+    return label[0].upper() + label[1:]
+
 def _relativize(file_path: str, repo_root: Path) -> str:
     p = Path(file_path)
     if p.is_absolute():
@@ -72,7 +86,7 @@ def _gitleaks_finding(leak: dict[str, Any], file_path: str, severity: str) -> Fi
     rule_id = str(leak.get("RuleID", "gitleaks-secret"))
     masked = mask(secret) if secret else ""
     snippet = str(leak.get("Match") or "").replace(secret, masked) if secret else ""
-    label = str(leak.get("Description") or "Secret detected by gitleaks").split(",")[0].rstrip(".")
+    label = plain_label(str(leak.get("Description") or ""))
     return Finding(
         checker="gitleaks",
         rule_id=rule_id,
@@ -229,7 +243,7 @@ class TrufflehogRunner(OSSRunner):
                     severity=self.default_severity,
                     file_path=rel,
                     line_number=int(fs_meta.get("line", 1) or 1),
-                    message=f"Trufflehog detected secret ({detector})",
+                    message=f"Possible {detector} key or password (found by TruffleHog)",
                     snippet=safe_redacted(str(item.get("Redacted", ""))),
                     metadata={"verified": bool(item.get("Verified", False))},
                 )

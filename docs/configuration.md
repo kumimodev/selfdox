@@ -72,6 +72,9 @@ in your private file: a public list of your identities is itself a leak.
 
 ## Change a built-in setting
 
+Addresses every installation of a tool shares (Docker, Docker Toolbox, VirtualBox and Vagrant, k3s, MicroK8s, minikube,
+Podman, libvirt, the usual router ranges) are notes, not warnings: they say nothing about your own network.
+
 Lists extend the defaults. To replace one instead, name it under `replace`:
 
 ```yaml

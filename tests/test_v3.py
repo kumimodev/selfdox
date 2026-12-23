@@ -657,3 +657,41 @@ def test_history_scan_on_workers_matches_one_process(temp_git_repo, monkeypatch)
         found, _ = history.scan_history(temp_git_repo.root, CustomRulesEngine(cfg), workers=workers)
         runs.append(sorted((f.rule_id, f.file_path, f.line_number, f.message) for f in found))
     assert runs[0] == runs[1] and runs[0]
+
+
+def test_home_folder_of_an_account_the_file_creates_is_not_personal() -> None:
+    """Benign unit-test mocks: a Dockerfile makes its own user; a script names a real-looking person's folder."""
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    docker = b"RUN useradd --create-home kuma\nUSER kuma\nWORKDIR /home/kuma\nCOPY a /home/kuma/app/a\n"
+    assert [f for f in engine.scan_bytes("Dockerfile", docker)[0] if f.rule_id == "homelab-local-path"] == []
+    script = b"RUN useradd -m appuser && cp /home/marjorie/keys/id /tmp/x\n"
+    found = [f.metadata["matched"] for f in engine.scan_bytes("Dockerfile", script)[0] if f.rule_id == "homelab-local-path"]
+    assert found == ["/home/marjorie"]
+
+
+def test_phone_example_in_a_translation_file_is_a_note() -> None:
+    """Benign unit-test mock numbers in interface text."""
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    line = '"smsPhone": "Αριθμός τηλεφώνου (διεθνής μορφή, π.χ.: +306947318278)",\n'.encode()
+    for path, severity in (("src/lang/el-GR.json", "info"), ("locales/hu/app.po", "info"), ("src/contact.js", "warning")):
+        phones = [f.severity for f in engine.scan_bytes(path, line)[0] if f.rule_id == "personal-phone"]
+        assert phones == [severity], path
+
+
+def test_addresses_tools_give_everyone_are_notes() -> None:
+    """Benign unit-test mock addresses."""
+    from selfdox.config import load_config
+    from selfdox.rules_engine import CustomRulesEngine
+
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    for ip, severity in (("192.168.99.100", "info"), ("10.42.0.7", "info"), ("192.168.56.10", "info"),
+                         ("192.168.122.15", "info"), ("192.168.50.10", "warning")):
+        found = [f.severity for f in engine.scan_bytes("notes.md", f"open http://{ip}:8080/docs\n".encode())[0]
+                 if f.rule_id == "homelab-lan-ip"]
+        assert found == [severity], ip

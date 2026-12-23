@@ -85,18 +85,31 @@ def find_profiles(line: str) -> Iterator[tuple[str, str, int]]:
 
 # A time zone set in a config file names a city, which is far closer than the offset in commit times.
 _TZ_SETTING = re.compile(
-    r"(?i)(?:\bTZ\b|time[_-]?zone|\btz_?name\b|\bTIMEZONE\b|tzdata)[\"']?\s*(?:=|:|=>)\s*[\"']?"
+    r"(?i)(?P<key>\bTZ\b|time[_-]?zone|\btz_?name\b|\bTIMEZONE\b|tzdata)[\"']?\s*(?:=|:|=>)\s*[\"']?"
     r"((?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Z][A-Za-z_-]{2,30}(?:/[A-Z][A-Za-z_-]{2,30})?)"
     r"(?![\w/])"
 )
 
 
-def find_timezone(line: str) -> tuple[str, int] | None:
-    """A time zone setting such as TZ=Asia/Singapore, with its column."""
+_CODE_FILE = re.compile(r"(?i)\.(?:m?[jt]sx?|cjs|vue|svelte|py|go|rs|java|kt|cs|swift|rb|php|dart|scala|c|cc|cpp|h|hpp)$")
+_SETTINGS_NAME = re.compile(r"(?i)(?:^|/)[^/]*(?:settings|config|conf|env)[^/]*$")
+_ENV_KEY = re.compile(r"TZ|TIME_?ZONE|TIMEZONE")  # case-sensitive: a constant or environment variable
+
+
+def find_timezone(line: str, path: str = "") -> tuple[str, int] | None:
+    """A time zone setting such as TZ=Asia/Singapore, with its column.
+
+    In program code, a zone is often what some service needs (``timeZone: "Asia/Tehran"`` to format dates for an
+    Iranian SMS gateway), so there only a constant or environment-style key counts, unless the file holds settings.
+    """
     if "/" not in line or len(line) > 2000:
         return None
     m = _TZ_SETTING.search(line)
-    return (m.group(1), m.start(1) + 1) if m else None
+    if not m:
+        return None
+    if path and _CODE_FILE.search(path) and not _SETTINGS_NAME.search(path) and not _ENV_KEY.fullmatch(m.group("key")):
+        return None
+    return m.group(2), m.start(2) + 1
 
 
 def city(zone: str) -> str:

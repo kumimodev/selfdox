@@ -140,7 +140,10 @@ def add_facts(facts: dict[str, Counter[str]], findings: list[Finding]) -> None:
         value = str(f.metadata.get("matched") or "")
         rule = f.rule_id
         if f.checker in ("secrets", "gitleaks", "trufflehog"):
+            if f.severity == "info":
+                continue  # a guess in a test: shown in the report, but no stranger would count it as a leak
             kind = re.sub(r"^(?:Uncovered|Detected|Found) (?:an? )?", "", f.message.split(":")[0]).strip()
+            kind = re.sub(r" \(found by \w+\)| in (?:git history|an archive or binary file)", "", kind)
             facts["secret"][f"{kind} ({f.metadata.get('fingerprint', '')[:6]})".replace(" ()", "")] += 1
         elif rule == "personal-wifi-name":
             facts["wifi"][f.metadata["masked"]] += 1

@@ -213,6 +213,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "10.244.0.0/16",
             "172.17.0.0/16",
             "100.100.100.100/32",
+            # Defaults that tools hand out to everyone, so they say nothing about your own network:
+            "10.42.0.0/16", "10.43.0.0/16",  # k3s pods and services
+            "10.1.0.0/16", "10.152.183.0/24",  # MicroK8s pods and services
+            "10.88.0.0/16",  # Podman
+            "192.168.49.0/24",  # minikube
+            "192.168.56.0/24",  # VirtualBox host-only network (Vagrant)
+            "192.168.65.0/24",  # Docker Desktop
+            "192.168.99.0/24",  # Docker Toolbox / docker-machine
+            "192.168.122.0/24",  # libvirt
         ],
         # Findings in test files are capped at this severity (null = no cap).
         "test_severity": "info",

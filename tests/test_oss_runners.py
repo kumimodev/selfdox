@@ -145,15 +145,24 @@ def test_unconfirmed_trufflehog_guess_warns_but_confirmed_key_blocks() -> None:
     from selfdox.scanner import _merge_duplicate_secrets, _soften_unconfirmed_guesses
 
     guess = Finding(checker="trufflehog", rule_id="history-box", severity="error", file_path="nb.ipynb",
-                    line_number=9, message="Trufflehog detected secret (Box)", metadata={"verified": False})
+                    line_number=9, message="Possible Box key or password (found by TruffleHog)", metadata={"verified": False})
     hog = Finding(checker="trufflehog", rule_id="history-github", severity="error", file_path="a.py",
-                  line_number=3, message="Trufflehog detected secret (Github)", metadata={"verified": False})
+                  line_number=3, message="Possible Github key or password (found by TruffleHog)", metadata={"verified": False})
     builtin = Finding(checker="secrets", rule_id="secret-github-token", severity="error", file_path="a.py",
                       line_number=3, message="GitHub token")
     live = Finding(checker="trufflehog", rule_id="history-stripe", severity="error", file_path="b.py",
-                   line_number=1, message="Trufflehog detected secret (Stripe)", metadata={"verified": True})
+                   line_number=1, message="Possible Stripe key or password (found by TruffleHog)", metadata={"verified": True})
     out = _merge_duplicate_secrets(_soften_unconfirmed_guesses([guess, hog, builtin, live]))
     by_rule = {f.rule_id: f.severity for f in out}
     assert by_rule["history-box"] == "warning"
     assert "error" in {by_rule.get("history-github"), by_rule.get("secret-github-token")}
     assert by_rule["history-stripe"] == "error"
+
+
+def test_scanner_wording_reads_plainly() -> None:
+    from selfdox.oss_runners import plain_label
+
+    assert plain_label("Detected a Generic API Key, potentially exposing access to various services") == "Possible API key or password"
+    assert plain_label("Identified a Private Key, which may compromise cryptographic security") == "Private Key"
+    assert plain_label("Uncovered a GitHub Personal Access Token") == "GitHub Personal Access Token"
+    assert plain_label("") == "Possible key or password (found by gitleaks)"
