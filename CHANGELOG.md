@@ -8,6 +8,8 @@
   - A "generic" key guess from gitleaks inside tests is a note: it is a made-up value nearly every time. Named key types still warn or block.
   - A home folder of an account the same file creates (`useradd kuma` then `/home/kuma` in a Dockerfile) is not reported: it lives in a container.
   - A phone number in a translation file (the format example under a phone field) is a note.
+- The terminal says when a folder is not a git repository, instead of "0 commits checked".
+- README timings measured again on a quiet 4-core machine: Flask's full history with every check about 4 s (3.7–3.8 s in three runs), FastAPI's about 16 s.
 - Rust unit tests, which live in the source file after `#[cfg(test)]`, are treated like a tests folder: made-up hosts and addresses there are notes.
 - A whole address block such as `10.213.0.0/16` (a pool for containers, clusters or VPN clients) is a note; home networks are /24.
 - The dossier no longer says you live in Tehran because code formats dates for an Iranian SMS service: in program code only a constant or environment setting (`TZ`, `TIME_ZONE`) counts as your time zone.

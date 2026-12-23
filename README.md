@@ -289,7 +289,8 @@ gitleaks installed: **the only blocking results were 3 private keys**, committed
 | Speed | |
 |---|---|
 | Commit check | about 0.3 s, most of it Python starting up |
-| Flask's full history, 5,566 commits, with every check | 7 to 11 s |
+| Flask's full history, 5,566 commits, with every check | about 4 s |
+| FastAPI's full history, 8,229 commits | about 16 s |
 | A 549-file package | 4 s |
 
 To silence a line you have checked, add `selfdox:ignore` to it. See [configuration](docs/configuration.md) for

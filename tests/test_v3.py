@@ -719,3 +719,9 @@ def test_a_large_address_pool_is_a_note() -> None:
                            ("LAN=192.168.50.0/24", "warning"), ("server 10.213.4.7/16", "warning")):
         found = [f.severity for f in engine.scan_bytes("app.env", f"{text}\n".encode())[0] if f.rule_id == "homelab-lan-ip"]
         assert found == [severity], text
+
+
+def test_terminal_says_when_a_folder_has_no_history(tmp_path, capsys) -> None:
+    (tmp_path / "notes.txt").write_text("hello\n")
+    main(["audit", str(tmp_path), "--no-self", "--private-config", "none"])
+    assert "not a git repository, so no history" in capsys.readouterr().out

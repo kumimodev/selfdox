@@ -459,8 +459,12 @@ def render_text(repos: list[RepoExposure], st: Style, *, show_info: bool = False
         badge = "badge_green" if letter in "AB" else "badge_yellow" if letter == "C" else "badge_red"
         s = repo.result.stats
         out.append(f"  {st(f' {letter} ', badge)}  {st(repo.name, 'bold')}  {st(f'privacy score {score}/100', 'dim')}")
-        out.append(st(f"       {plural(s.files_scanned + s.files_cached, 'file')} and {plural(repo.commits, 'commit')} checked in "
-                      f"{s.duration_ms / 1000:.1f}s", "dim"))
+        files = plural(s.files_scanned + s.files_cached, "file")
+        if (repo.path / ".git").exists():
+            checked = f"{files} and {plural(repo.commits, 'commit')} checked in {s.duration_ms / 1000:.1f}s"
+        else:
+            checked = f"{files} checked in {s.duration_ms / 1000:.1f}s (not a git repository, so no history)"
+        out.append(st(f"       {checked}", "dim"))
         out.append("")
         out += [f"  {st('!', 'red')} {e}" for e in repo.result.errors]
         current = [f for f in repo.result.findings if f.metadata.get("scope") not in ("history", "message")]

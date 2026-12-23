@@ -103,7 +103,7 @@ def _add_setup_parsers(sub: Any) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="selfdox",
-        description="Find what your git repositories reveal about you, before you publish them.",
+        description="See what a stranger can learn from your code, photos and commits, and fix it before you publish.",
         epilog="With no command, audits the current folder. Everything runs locally.",
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
