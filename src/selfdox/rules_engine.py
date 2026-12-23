@@ -221,9 +221,19 @@ def _in_docker_range(ip_str: str) -> bool:
         return False
 
 
-_SVG_NUMBERS = re.compile(r"-?\d*\.?\d+(?:[\s,-]+-?\d*\.?\d+){12,}")  # drawing coordinates, not addresses
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _MOUNT_LINE = re.compile(r"(?i)(?:^|\s)(?:-v|--volume)[\s=]|\bVolume=|^\s*-\s+[\"']?(?:\.{0,2}/|~|\$\{?\w+|[\w.-]+:/)|\bbind\b|--mount")
-_MOUNT_TARGET = re.compile(r"(?:\S|%h|~)[^\s:]*:$")  # "./data:" or "%h/x:" right before: the folder inside a container
+
+
+def _svg_numbers(line: str) -> bool:
+    """A line of drawing coordinates ("M10.5 3.2 4.7-1.8 ..."), where any four numbers can look like an address."""
+    return len(_NUMBER.findall(line[:4000])) >= 13
+
+
+def _mount_target(before: str) -> bool:
+    """"./data:" or "%h/x:" right before the folder: the side of a mount that lives inside a container."""
+    token = before.rsplit(None, 1)[-1] if before.strip() else ""
+    return len(token) > 1 and token.endswith(":") and ":" not in token[:-1].split("=", 1)[-1]
 
 
 _CLOUD_PATH = re.compile(r"(?i)(?:^|/)[^/]*(?:aws|ec2|azure|gcp|gce|lightsail|digitalocean|linode|hetzner|scaleway|vultr|cloudformation)[^/]*/")
@@ -307,6 +317,7 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
     program = _PROGRAM_FILE.search(rel_path) is not None
     folders = [p.lower() for p in rel_path.split("/")[:-1]]
     service_dirs: set[str] | None = None
+    example_lines: dict[int, bool] = {}
     for f in findings:
         if f.severity == "info" or f.rule_id.startswith("yours-") or not 0 < f.line_number <= len(lines):
             continue
@@ -315,7 +326,9 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
         why = ""
         if f.rule_id not in _SAMPLE_RULES or f.metadata.get("own"):
             continue  # your own names (private rules, tailnet names) are leaks even on a line that says "for example"
-        if _EXAMPLE_WORDS.search(line) or _SAMPLE_LINE.search(line):
+        if f.line_number not in example_lines:  # once per line: a line can hold hundreds of findings
+            example_lines[f.line_number] = bool(_EXAMPLE_WORDS.search(line) or _SAMPLE_LINE.search(line))
+        if example_lines[f.line_number]:
             why = "example"
         elif program and f.rule_id != "homelab-lan-ip" and f.rule_id in _NETWORK_RULES and (
                 _COMMENT_START.match(line) or _in_trailing_comment(line, f.column - 1)):
@@ -330,7 +343,7 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
 
         elif f.rule_id == "homelab-ipv6-ula" and _quiet_ula(matched):
             why = "not a random home prefix"
-        elif f.rule_id == "homelab-local-path" and _MOUNT_TARGET.search(line[:max(f.column - 1, 0)]) and (
+        elif f.rule_id == "homelab-local-path" and _mount_target(line[:max(f.column - 1, 0)]) and (
                 _MOUNT_LINE.search(line)):
             why = "inside a container"  # -v ./data:/home/app/data, Volume=%h/x:/home/deno/functions
         elif f.rule_id == "homelab-local-path":
@@ -339,7 +352,8 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
                 service_dirs = {m.group(1).lower() for line in lines for m in _SERVICE_DIR.finditer(line)}
             if len(user) >= 3 and (any(user in part for part in folders) or user in service_dirs):
                 why = "named after the project"  # /home/hubot in docker-hubot/, /home/derp in cmd/derper/, /etc/<app>
-        elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
+        elif f.rule_id == "homelab-local-domain" and "reply" in line.lower() and re.search(
+                r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
             why = "no-reply address"
         elif f.rule_id == "homelab-local-domain" and re.match(
                 r"/[\w.-]+(?:\s*[:=]|\s+(?:notin|in|exists)\b)", line[f.column - 1 + len(matched):]) and (
@@ -1094,7 +1108,7 @@ class CustomRulesEngine:
                 rule = self._match_ip(ip_str)
                 if rule is None or self._names_whole_range(rule, ip_str, line[match.end(1):]):
                     continue
-                if _is_version_number(line, match.start(1), match.end(1)) or (svg and _SVG_NUMBERS.search(line)):
+                if _is_version_number(line, match.start(1), match.end(1)) or (svg and _svg_numbers(line)):
                     continue
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1

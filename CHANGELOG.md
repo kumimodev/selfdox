@@ -12,6 +12,7 @@
   - Contact links (`mailto:`) are notes: you published them on purpose. They are still listed and in the dossier.
   - Code: `self.lan` and other attributes are not host names; a log line that only says whether a key is set (`apiKey ? "set" : "unset"`, `Boolean(token)`) is not a leak; a public CA bundle copied into an image is not a key file.
   - Device names: ESPHome hotspots (`Porch-Esphome`, `… Fallback`), `YourWiFiSSID` and `"..."` are not your Wi-Fi.
+- Two checks added in this release were slow on hostile input: a line of 4,000 digits in an SVG took about 4 minutes, and a line with hundreds of local names took 0.3 s. Both are now plain code (under 2 ms), and a test keeps every hostile line under a second.
 - Rules from your own settings (the private rules file, `.git/selfdox.yaml`, what `init` learns) are never softened: not as an example line, not as a sample, a template default, copied-in code or a generic network, even when they reuse a built-in rule name. Before, an address in your own network on a line with "e.g." became a note.
 - Now found: a NAS named in `rsync host:/path` or `scp host:~/`, a MAC address after `hardware ethernet` (dhcpd), and a Wi-Fi or other password made of words (`plum-Orchard-88-lantern`).
 - Checked so that no real leak gets hidden: a real address next to `example.com`, a home LAN address in a code comment, a `/24` your code firewalls, and a `#define` keep their warning. A new test plants 29 personal leaks in a made-up home lab and fails if any is missed.

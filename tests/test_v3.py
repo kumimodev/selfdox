@@ -934,3 +934,15 @@ def test_your_own_rules_are_never_softened_as_samples(tmp_path: Path) -> None:
     assert ("homelab-lan-ip", "error") in found
     assert ("homelab-local-path", "error") in found
     assert ("homelab-node-hostname", "error") in found
+
+
+def test_hostile_lines_stay_fast(plain_engine: CustomRulesEngine) -> None:
+    """A line of numbers once took minutes in the drawing-coordinates check (catastrophic backtracking)."""
+    import time
+    hostile = ["1" * 4000, "1." * 2000, "1.1 " * 1000 + "x", "1," * 2000 + "a", "0.0-" * 1000 + "z", "a.lan " * 700,
+               "/home/ab:" * 400, "-v " + "a:" * 2000 + "/home/qq/x"]
+    for path in ("x.svg", "compose.yml", "a.go"):
+        for text in hostile:
+            start = time.perf_counter()
+            plain_engine.scan_bytes(path, f"{text}\n".encode())
+            assert time.perf_counter() - start < 1.0, (path, text[:20])
