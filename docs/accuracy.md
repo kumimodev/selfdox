@@ -2,8 +2,9 @@
 
 Last measured: 23 Dec 2026, on selfdox 3.2 (not released yet).
 
-**96% of the warnings selfdox gives are real**, measured on 2,032 warnings and blocks from 184 repositories, each
-checked by hand. The planted-leak test finds all 29 of its leaks.
+**94% of the warnings selfdox gives are real**, measured on 2,417 warnings and blocks from 233 repositories, each
+checked by hand. On projects it had never seen, the first count was lower: 91% and 77% in two fresh sets, before
+fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 ## What counts
 
@@ -22,16 +23,24 @@ checked by hand. The planted-leak test finds all 29 of its leaks.
 |---|--:|--:|--:|--:|
 | Well-known projects ([benchmark](benchmark.md)) | 14 | 150 | 55% | **89%** |
 | Small public projects, set A (current files) | 55 | 214 | 93% | **99.5%** |
-| Small public projects, set B (with history) | 60 | 767 | 81% | **94%** |
-| Small public projects, set C (with history) | 55 | 901 | 91% | **98%** |
-| **All** | **184** | **2,032** | | **96%** |
+| Small public projects, set B (with history) | 60 | 765 | 81% | **94%** |
+| Small public projects, set C (with history) | 55 | 900 | 91% | **98%** |
+| Small public projects, set D (with history) | 49 | 388 | 77% | **83%** |
+| **All** | **233** | **2,417** | | **94%** |
 
-- The fixes were made by looking at the well-known projects and at sets A and B, so their "now" numbers flatter.
-- Set C is the fair test. It was scored before any change was made from it: 90.5% real at that point, and 98% after
-  fixing what it showed.
-- The well-known projects are the hard case. Large products such as Tailscale and Algo describe networks in their
-  code and docs for everyone, while selfdox is built for people's own repositories. With gitleaks installed, its own
-  guesses bring that set to 87%.
+- The fixes were made by looking at these sets, so the "now" column flatters.
+- The fair test is the first count on a fresh set, before any change was made from it.
+  - Set C: 90.5% real.
+  - Set D: 77% real. D has more apps and tools, a VPN app and Pi-hole and OpenWrt helpers, whose code and docs are
+    full of built-in addresses.
+  - What D showed was fixed: a placeholder Tailscale name (`machine-name.ts.net`) blocked 7 times and a CI service's
+    name counted as a machine. All 8 blocks left in D are real.
+- Most of what is still wrong is addresses built into apps (a VPN app's own internal addresses), fake data in demo
+  pages, and docs that suggest a network for everyone. selfdox cannot tell these from a person's own settings without
+  missing real leaks, so they stay warnings.
+- The well-known projects are a hard case of the same kind. Large products such as Tailscale and Algo describe networks
+  in their code and docs for everyone, while selfdox is built for people's own repositories. With gitleaks installed,
+  its own guesses bring that set to 87%.
 
 ## Nothing real was hidden
 

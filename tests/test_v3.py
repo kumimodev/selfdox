@@ -884,3 +884,33 @@ def test_log_lines_that_only_say_whether_a_key_is_set() -> None:
     assert personal_variable('`key=${p.apiKey ? "set" : "unset"}`') is None
     assert personal_variable("'refresh token:', Boolean(t?.refresh_token)") is None
     assert personal_variable("f\"login {user.email}\"") == "user.email"
+
+
+def test_fresh_set_d_false_alarms(plain_engine: CustomRulesEngine) -> None:
+    """Benign unit-test mocks for what the fourth fresh set showed."""
+    readme = "Use your MagicDNS name (e.g., `app.machine-name.ts.net`)."
+    assert _levels(plain_engine, "README.md", readme, "homelab-tailnet-domain") == []
+    assert _levels(plain_engine, "README.md", "dashboard at https://grafana.sunfish-garibaldi.ts.net",
+                   "homelab-tailnet-domain") == ["error"]
+    assert _levels(plain_engine, "README.md", "open http://openwrt.lan/cgi-bin/luci", "homelab-local-domain") == []
+    assert _levels(plain_engine, "setup.sh", "uci -q delete network.lan || true", "homelab-local-domain") == []
+    assert _levels(plain_engine, "ks.yaml", "labelSelector: substitution.flux.home.arpa/disabled notin (true)",
+                   "homelab-local-domain") == ["info"]
+    assert _levels(plain_engine, "check.sh", "127.* | 192.168.0.0 | 172.16.0.0 | 10.0.0.0) return 0",
+                   "homelab-lan-ip") == []
+    assert _levels(plain_engine, "GLOSSARY.md", "Docker bridge IP (172.18.0.x)", "homelab-lan-ip") == ["info"]
+    assert _levels(plain_engine, "DEV.md", "PHONE=user@172.16.42.1 scripts/install.sh", "homelab-lan-ip") == ["info"]
+    assert _levels(plain_engine, "src/tests.rs", 'host = "192.168.37.5"', "homelab-lan-ip") == ["info"]
+    plugin = '"setting.remote.api_token":"9f8e7d6c5b4a3210fedcba9876543210"'
+    assert _levels(plain_engine, ".obsidian/plugins/sync/main.js", plugin, "secret-generic-assignment") == ["info"]
+
+
+def test_cargo_orig_is_not_a_backup() -> None:
+    from selfdox.risky_files import check_file_name
+    assert check_file_name("crates/x/Cargo.toml.orig") is None
+    assert check_file_name("config.yaml.orig").rule_id == "risky-backup-copy"
+
+
+def test_ci_service_identity_is_not_a_machine(tmp_path: Path) -> None:
+    from selfdox import git_identity
+    assert "gitlab" in git_identity._MEANINGLESS_DOMAINS

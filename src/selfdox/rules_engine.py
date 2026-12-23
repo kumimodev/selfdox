@@ -197,7 +197,7 @@ _THIRD_PARTY_FILE = re.compile(r"(?i)(?:^|/)(?:NOTICES?(?:\.\w+)?|THIRD[-_ ]?PAR
                                r"|./(?:LICEN[CS]E|COPYING)[^/]*$")
 # Code and themes copied in from other people: Hugo and Jekyll themes, vendored libraries.
 _RELEASE_KEY = re.compile(r"(?i)\b(?:release|signing|repository|repo|archive|packag\w*|automatic|apt|rpm|deb|builds?)\b")
-_VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendors/|third[-_]?party/|bower_components/"
+_VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendors/|third[-_]?party/|bower_components/|\.obsidian/plugins/"
                        r"|node_modules/|site-packages/|\.?venv/|Pods/|Carthage/)")
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
@@ -336,6 +336,10 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
                 why = "named after the project"  # /home/hubot in docker-hubot/, /home/derp in cmd/derper/, /etc/<app>
         elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
             why = "no-reply address"
+        elif f.rule_id == "homelab-local-domain" and re.match(
+                r"/[\w.-]+(?:\s*[:=]|\s+(?:notin|in|exists)\b)", line[f.column - 1 + len(matched):]) and (
+                "://" not in line[:f.column - 1]):
+            why = "label name"  # substitution.flux.home.arpa/disabled: a Kubernetes label, not a host
         elif f.rule_id == "homelab-local-domain" and matched.split(".", 1)[0].lower() in folders and "@" in line:
             why = "named after the project"  # admin@doory.local in apps/doory/: the app's own default login
         elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)(?:^|\.)example\.|^vsphere\.local$", matched):
@@ -665,7 +669,8 @@ class CustomRulesEngine:
             _soften_inline_tests(findings, lines)
         if findings and _VENDORED.search(rel_path):
             for f in findings:  # someone else's theme or library: its author's folders and addresses, not yours
-                if f.checker != "secrets" and not f.rule_id.startswith("yours-") and f.severity != "info":
+                if (f.checker != "secrets" or f.rule_id == "secret-generic-assignment") and not f.rule_id.startswith(
+                        "yours-") and f.severity != "info":
                     f.severity, f.metadata["softened"] = "info", "someone else's code"
         return findings, suppressed
 
@@ -1115,7 +1120,8 @@ class CustomRulesEngine:
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1
                     continue
-                loose = sum(not o.isdigit() for o in template.split(".")) >= 2  # 192.168.x.x says nothing
+                loose = sum(not o.isdigit() for o in template.split(".")) >= 2 or (  # 192.168.x.x says nothing
+                    _in_docker_range(probe))  # 172.18.0.x: a Docker network
                 findings.append(
                     Finding(
                         checker="homelab-guard",
@@ -1215,8 +1221,9 @@ class CustomRulesEngine:
     @staticmethod
     def _names_whole_range(rule: _CompiledCidrRule, ip_str: str, rest: str) -> bool:
         """True for "10.0.0.0/8" style text that names a standard range rather than a real network."""
-        if rest.startswith("-") and ipaddress.ip_address(ip_str) == rule.network.network_address:
-            return True  # "fc00::-fdff:ffff:..." spells the whole range out
+        if ipaddress.ip_address(ip_str) == rule.network.network_address and (
+                rest.startswith("-") or (rule.network.prefixlen <= 16 and not rest.startswith(("/", ":")))):
+            return True  # "fc00::-fdff:ffff:..." or a bare "172.16.0.0" in a list of reserved ranges
         mask = re.match(r"/(255\.\d{1,3}\.\d{1,3}\.\d{1,3})\b", rest)
         if mask:  # 172.16.0.0/255.240.0.0
             try:

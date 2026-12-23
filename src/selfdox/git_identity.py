@@ -23,7 +23,9 @@ from .models import Finding
 
 # What git makes up on an unconfigured machine: ugly, but it reveals nothing.
 _MEANINGLESS_DOMAINS = {"localhost", "localhost.localdomain", "localhost.local", "(none)", "local", "ubuntu.local",
-                        "home", "lan", "internal", "localdomain", "host", "computer", "machine", "pc", "laptop", "box"}
+                        "home", "lan", "internal", "localdomain", "host", "computer", "machine", "pc", "laptop", "box",
+                        # CI services sign their own commits with their name as the host
+                        "gitlab", "github", "gitea", "forgejo", "runner", "buildkite", "jenkins", "travis", "circleci"}
 
 _FIELD_SEP = "\x1f"
 _RECORD_SEP = "\x1e"

@@ -52,7 +52,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "risky-ide-user-data", "warning", "Your editor's personal workspace: recent files, run settings and sometimes passwords"),
         (r"(?:\.ssh/)?known_hosts(?:\.old)?|\.ssh/config", "risky-ssh-hosts", "warning",
          "SSH host list: names the servers you connect to"),
-        (r".+\.(?:bak|orig|swp|swo)|.+\.bak[-_.]?[\w.-]*|.+~", "risky-backup-copy", "warning",
+        (r"(?!(?:.*/)?Cargo\.toml\.orig$).+\.(?:bak|orig|swp|swo)|.+\.bak[-_.]?[\w.-]*|.+~", "risky-backup-copy", "warning",
          "Backup copy: may still hold details you removed from the real file"),
         (r".+\.(?:pst|ost|eml|msg|mbox|vcf|ics)", "risky-personal-export", "warning", "Exported mail, contacts or calendar"),
     )

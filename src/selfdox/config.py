@@ -86,6 +86,8 @@ DEFAULT_TEST_GLOBS: list[str] = [
     "**/*_tests/**",
     "**/testing/**",
     "**/testutil/**",
+    "**/tests.rs",
+    "**/test.rs",
     "**/bench/**",
     "**/benchmarks/**",
     "**/*.bats",
@@ -129,7 +131,8 @@ _PUBLIC_PACKAGE_HOSTS = (
 )
 _GENERIC_HOST_LABELS = (
     r"example|metadata|docker|host|hosts|server|localhost|foo|bar|dev|test|app|home|homeassistant|raspberrypi|"
-    r"cluster|registry|your-?[a-z-]*|my-?[a-z-]*|laptop|desktop|computer|pc|workstation|macbook|mbp|imac|nas|router"
+    r"cluster|registry|your-?[a-z-]*|my-?[a-z-]*|laptop|desktop|computer|pc|workstation|macbook|mbp|imac|nas|router|"
+    r"openwrt|network|dhcp|firewall|wireless|system|uhttpd|luci"  # OpenWrt's own name and its uci sections (dhcp.lan)
 )
 
 # Account names that identify nobody: docs placeholders, CI runners, container and distro defaults.
@@ -228,6 +231,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "100.115.92.0/23",  # ChromeOS Android and Linux containers
             "192.168.2.1/32", "192.168.8.1/32", "192.168.100.1/32",  # router and modem factory addresses
             "10.5.0.2/32", "10.2.0.2/32", "10.64.0.1/32",  # NordVPN, Proton VPN and Mullvad give every customer these
+            "172.16.42.1/32",  # postmarketOS phones over USB
             "10.8.0.0/24",  # OpenVPN and wg-easy default client network
             # Defaults that tools hand out to everyone, so they say nothing about your own network:
             "10.42.0.0/16", "10.43.0.0/16",  # k3s pods and services
@@ -251,7 +255,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
                     r"(?i)\b(?!(?:[a-z0-9-]+\.)?(?:example|your-?[a-z-]*|my-?[a-z-]*|tailnet[a-z-]*|tailxxx[a-z0-9]*|"
                     r"tail0{4,}|tail0*12345?6?7?8?|tail(?:abcd|dead|beef|cafe|f00)[0-9a-f]*|tails?-scales?|acme-[a-z]+|foo-bar|"
                     r"yak-bebop|pango-lin)\.ts\.net)"
-                    r"(?:[a-z0-9-]+\.)?(?:tail[0-9a-f]{4,8}|[a-z]{3,}-[a-z]{3,})\.ts\.net\b"
+                    r"(?:[a-z0-9-]+\.)?(?:tail[0-9a-f]{4,8}|(?![a-z]+-names?\.ts\.net)[a-z]{3,}-[a-z]{3,})\.ts\.net\b"
                 ),
                 "message": "Tailscale hostname",
             },
