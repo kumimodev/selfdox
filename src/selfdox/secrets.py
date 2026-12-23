@@ -131,6 +131,9 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         return True
     if value.startswith("$") or re.search(r"\$[{(]|\{\{|%\(|\w\(|\{\w*\}", value):
         return False  # template, variable or function call
+    # Encrypted with SOPS or Ansible Vault: storing a secret this way is the safe way.
+    if value.startswith(("ENC[", "$ANSIBLE_VAULT")):
+        return False
     # A blockchain address (0x + 40 hex: a token contract, a wallet) is public by design. Private keys are 64 hex.
     if re.fullmatch(r"0x[0-9a-fA-F]{40}", value):
         return False

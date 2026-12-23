@@ -746,3 +746,15 @@ def test_a_setting_named_for_something_public_is_not_a_secret() -> None:
                  'SECRET_NAME = "prod/db/Credentials9x"', 'tokenUrl: "auth.example.org/oauth2/v1/t0ken"'):
         assert [m.rule.rule_id for m in find_secrets(line)] == [], line
     assert [m.rule.rule_id for m in find_secrets('api_token = "q8Zr2LmX4vT9wKp1Ns7Yd3Fh"')] == ["secret-generic-assignment"]
+
+
+def test_encrypted_values_and_device_hotspots_are_not_leaks() -> None:
+    """Benign unit-test mocks: a SOPS-encrypted value, ESPHome fallback hotspots, and a real-looking home network."""
+    from selfdox.pii import find_pii
+    from selfdox.secrets import find_secrets
+
+    sops = '"api_token": "ENC[AES256_GCM,data:2qxiFS8kLm9=,iv:sEF1Hgk6TsaYcUmcttjAhYX1hslU1FRGHb28qEROVb4=,type:str]"'
+    assert list(find_secrets(sops)) == []
+    for line, found in (('    ssid: "Ikea-Air Fallback Hotspot"', []), ('    ssid: "Porch-Cam AP"', []),
+                        ('  ssid: "Quill Family 5G"', ["personal-wifi-name"])):
+        assert [m.rule.rule_id for m in find_pii(line) if m.rule.rule_id == "personal-wifi-name"] == found, line
