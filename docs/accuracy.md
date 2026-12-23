@@ -2,8 +2,8 @@
 
 Last measured: 23 Dec 2026, on selfdox 3.2 (not released yet).
 
-**96% of the warnings selfdox gives are real**, measured on 3,880 warnings and blocks from 289 repositories, each
-checked by hand. On projects it had never seen, the first count was 91%, 77% and 97% in three fresh sets, before
+**96% of the warnings selfdox gives are real**, measured on 6,257 warnings and blocks from 349 repositories, each
+checked by hand. On projects it had never seen, the first count was 91%, 77%, 97% and 96% in four fresh sets, before
 fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 ## What counts
@@ -26,8 +26,9 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
 | Small public projects, set B (with history) | 60 | 765 | 81% | **94%** |
 | Small public projects, set C (with history) | 55 | 897 | 91% | **98%** |
 | Small public projects, set D (with history) | 49 | 384 | 77% | **85%** |
-| Small public projects, set E (with history) | 56 | 1,467 | 97% | **99%** |
-| **All** | **289** | **3,880** | | **96%** |
+| Small public projects, set E (with history) | 56 | 1,465 | 97% | **99%** |
+| Small public projects, set F (with history) | 60 | 2,379 | 96% | **97%** |
+| **All** | **349** | **6,257** | | **96%** |
 
 - The fixes were made by looking at these sets, so the "now" column flatters.
 - The fair test is the first count on a fresh set, before any change was made from it.
@@ -39,6 +40,9 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
   - Set E: 97% real, measured after C and D were fixed: dotfiles, NAS and Hyprland setups, homelab docs. Its fixes:
     words for "for example" in other languages, placeholder folders such as `/home/tu_usuario`, names devices give
     themselves (`truenas.local`), and the settings of secret scanners. Of its 39 blocks, 38 are real.
+  - Set F: 96.3% real: Raspberry Pi, NixOS, Ansible, WireGuard, k3s and Discord bot projects. All 36 blocks are real.
+    Its fixes: hand-typed IPv6 prefixes (`fd42:1234:5678::`) and the networks two popular WireGuard installers give
+    everyone.
 - Most of what is still wrong is addresses built into apps (a VPN app's own internal addresses), fake data in demo
   pages, and docs that suggest a network for everyone. selfdox cannot tell these from a person's own settings without
   missing real leaks, so they stay warnings.

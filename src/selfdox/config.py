@@ -233,6 +233,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "172.16.42.1/32",  # postmarketOS phones over USB
             "fd00:a9fe:a9fe::/48", "fd00:ec2::/32",  # cloud metadata services over IPv6
             "10.8.0.0/24",  # OpenVPN and wg-easy default client network
+            "10.13.13.0/24",  # the linuxserver.io WireGuard image's default network
+            "10.66.66.0/24",  # the wireguard-install script's default network
             # Defaults that tools hand out to everyone, so they say nothing about your own network:
             "10.42.0.0/16", "10.43.0.0/16",  # k3s pods and services
             "10.1.0.0/16", "10.152.183.0/24",  # MicroK8s pods and services

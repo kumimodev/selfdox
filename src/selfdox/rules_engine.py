@@ -309,6 +309,8 @@ def _quiet_ula(ip_str: str) -> bool:
     global_id = f"{int(addr) >> 80:010x}"[-10:]
     if sum(ch != "0" for ch in global_id) <= 4 or global_id.startswith("123456") or len(set(global_id)) == 1:
         return True  # fd00:ec2::, fd12:3456:: (the textbook sample)
+    if any(word in global_id for word in ("1234", "abcd", "dead", "beef", "cafe")):
+        return True  # fd42:1234:5678::, fd00:dead:beef:: are typed by hand; a random ID holds one about once in 2,000
     return addr in _TAILSCALE_ULA and int(addr) & 0xFFFFFFFFFFFFFFFF <= 0xFFFF
 
 

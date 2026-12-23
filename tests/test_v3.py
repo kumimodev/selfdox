@@ -967,3 +967,13 @@ def test_fresh_set_e(plain_engine: CustomRulesEngine) -> None:
     assert _levels(plain_engine, "SETUP.md", "https://your-machine.user-xxxxx.ts.net/git", "homelab-tailnet-domain") == []
     gl = "'''^token\": \"b901f3c2a7d84e5f9a0b1c2d3e4f5a6b\"$''',"
     assert _levels(plain_engine, ".gitleaks.toml", gl, "secret-generic-assignment") in ([], ["info"])
+
+
+def test_fresh_set_f(plain_engine: CustomRulesEngine) -> None:
+    """Benign unit-test mocks: hand-typed IPv6 prefixes and WireGuard installer defaults are notes; a random prefix stays."""
+    assert _levels(plain_engine, "radvd.conf", "prefix fd42:1234:5678::/64", "homelab-ipv6-ula") == ["info"]
+    assert _levels(plain_engine, "net.xml", '<ip address="fd00:dead:beef::1" prefix="64">', "homelab-ipv6-ula") == ["info"]
+    assert _levels(plain_engine, "radvd.conf", "prefix fd3b:9a41:c07e:1::/64", "homelab-ipv6-ula") == ["warning"]
+    assert _levels(plain_engine, "wg0.conf", "Address = 10.66.66.1/24", "homelab-lan-ip") in ([], ["info"])
+    assert _levels(plain_engine, "README.md", "| VPN subnet | `10.13.13.0/24` |", "homelab-lan-ip") in ([], ["info"])
+    assert _levels(plain_engine, "wg0.conf", "Address = 10.66.67.1/24", "homelab-lan-ip") == ["warning"]
