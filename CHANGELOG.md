@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 3.2.0
 
 ### Fixed
 - **Accuracy measured: 96% of warnings are real**, on 6,257 hand-checked warnings from 349 repositories ([how](docs/accuracy.md)). On four fresh sets, the first count was 90.5%, 77%, 97% and 96%; after fixing what they showed, 98%, 85%, 99% and 97%. The benchmark is down to 158 warnings (from 269), with the same 3 blocks.

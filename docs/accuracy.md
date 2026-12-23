@@ -1,6 +1,6 @@
 # How accurate is it?
 
-Last measured: 23 Dec 2026, on selfdox 3.2 (not released yet).
+Last measured: 23 Dec 2026, on selfdox 3.2.0.
 
 **96% of the warnings selfdox gives are real**, measured on 6,257 warnings and blocks from 349 repositories, each
 checked by hand. On projects it had never seen, the first count was 91%, 77%, 97% and 96% in four fresh sets, before
