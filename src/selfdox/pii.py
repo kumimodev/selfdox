@@ -115,7 +115,7 @@ def valid_mac(value: str) -> bool:
 _SSID_PLACEHOLDER = re.compile(r"(?i)^(?:my|your|the|home)?[ _-]?(?:ssid|wifi|wi-fi|network|net|wlan)(?:[ _-]?name)?$|example|placeholder|changeme|test|\$|\{|<"
                                r"|^(?:guests?|visitors?|public|free[ _-]?wi-?fi)(?:[ _-]?(?:wifi|wi-fi|network|net|5g))?$"
                                # the emergency hotspot an ESPHome or Tasmota device opens itself, named after the device
-                               r"|fallback[ _-]?hotspot$|[ _-]ap$|^tasmota[ _-]")
+                               r"|fallback(?:[ _-]?hotspot)?$|[ _-]ap$|^tasmota[ _-]|[ _-]esp(?:home)?$|^esphome[ _-]|^your|^[\W_]+$")
 
 
 def valid_ssid(value: str) -> bool:
@@ -166,7 +166,7 @@ PII_RULES: tuple[PiiRule, ...] = (
           valid_ssid),
     _rule("personal-mac-address", "Hardware (MAC) address", "warning",
           r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])", valid_mac,
-          r"(?i)\bmac\b|mac_?addr|bssid|hwaddr|hw_?address|ether\b|wlan|wi-?fi|bluetooth"),
+          r"(?i)\bmac\b|mac_?addr|bssid|hwaddr|hw_?address|ether(?:net)?\b|wlan|wi-?fi|bluetooth"),
 )
 
 

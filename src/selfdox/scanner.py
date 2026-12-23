@@ -30,7 +30,7 @@ from .git_identity import GitIdentityChecker
 from .history import HistoryError, finding_key, scan_history
 from .models import Finding, ScanResult, ScanStats
 from .oss_runners import build_oss_runners, run_gitleaks_history
-from .rules_engine import CustomRulesEngine, matches_any_glob
+from .rules_engine import _DOCS_FILE, CustomRulesEngine, matches_any_glob
 
 _Item = tuple[Path, str, str | None]
 _ItemResult = tuple[str, str | None, list[Finding], int, bool]
@@ -87,6 +87,17 @@ def _honour_ignore_marker(findings: list[Finding], root: Path, marker: str) -> l
     return [f for f in findings if f.checker not in ("gitleaks", "trufflehog") or marker not in line_of(f)]
 
 
+def _soften_project_defaults(findings: list[Finding]) -> None:
+    """An address the project computes in a template is its default for every user; the docs repeat it."""
+    defaults = {f.metadata.get("matched") for f in findings if f.metadata.get("softened") == "template default"}
+    if not defaults:
+        return
+    for f in findings:
+        if f.severity != "info" and f.checker == "homelab-guard" and f.metadata.get("matched") in defaults:
+            f.severity = "info"
+            f.metadata["softened"] = "the project's own default"
+
+
 def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> list[Finding]:
     """Keys in tests, docs and examples are nearly always samples: report them without blocking the commit."""
     for f in findings:
@@ -106,6 +117,13 @@ def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> l
             if matches_any_glob(path.split(":", 2)[-1] if path.startswith("git:") else path, test_globs):
                 f.severity = "info"
                 f.metadata["softened"] = "guess in a test"
+    for f in findings:  # a token in a tutorial page is the tutorial's sample (FastAPI repeats one in 13 languages)
+        if f.severity == "warning" and f.checker == "gitleaks" and (f.rule_id.startswith("generic") or f.rule_id == "jwt"):
+            path = str(f.metadata.get("path") or f.file_path)
+            path = path.split(":", 2)[-1] if path.startswith("git:") else path
+            if _DOCS_FILE.search(path) or (f.rule_id == "jwt" and matches_any_glob(path, test_globs)):
+                f.severity = "info"
+                f.metadata["softened"] = "sample in documentation or a test"
     return findings
 
 
@@ -504,6 +522,7 @@ class Scanner:
         all_findings = _honour_ignore_marker(all_findings, repo_root, self.engine.ignore_marker)
         all_findings = _soften_lists_and_placeholders(_merge_same_spot(
             _soften_example_secrets(_merge_duplicate_secrets(_soften_unconfirmed_guesses(all_findings)), self.engine.test_globs)))
+        _soften_project_defaults(all_findings)
 
         # Deterministic sort for reproducible reports & incremental/full parity
         all_findings.sort(

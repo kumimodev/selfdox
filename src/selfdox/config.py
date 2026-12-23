@@ -83,6 +83,14 @@ DEFAULT_TEST_GLOBS: list[str] = [
     "**/e2e/**",
     "**/*-test/**",
     "**/*-tests/**",
+    "**/*_tests/**",
+    "**/testing/**",
+    "**/testutil/**",
+    "**/bench/**",
+    "**/benchmarks/**",
+    "**/*.bats",
+    ".github/workflows/*test*",
+    ".github/workflows/*e2e*",
 ]
 
 # Email domains treated as "personal" mailbox providers when found in git author/committer identities.
@@ -127,10 +135,10 @@ _GENERIC_HOST_LABELS = (
 # Account names that identify nobody: docs placeholders, CI runners, container and distro defaults.
 PLACEHOLDER_USERS = (
     r"(?i:user(?:name|s|\d*)?|you|your[-_]?[a-z]*|the[-_]?user|user[-_]name|foo[a-z]*|me|my[-_]?[a-z]*|name|someone|somebody|example[-_a-z]*|test[a-z0-9_-]*|"
-    r"foo|bar|baz|alice|bob|carol|john|jane|johndoe|janedoe|jdoe|jsmith|joe|"
+    r"foo|bar|baz|alice|bob|carol|john|jane|johndoe|janedoe|jdoe|jsmith|joe|hello|"
     r"runner(?:admin)?|ubuntu|debian|fedora|centos|arch|kali|vagrant|ec2-user|opc|azureuser|"
     r"node|app|web|www|docker|container|vscode|codespace|gitpod|coder|jovyan|linuxbrew|circleci|travis|jenkins|"
-    r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|"
+    r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|deploy|deployer|[a-z]{2,}user|temp|tmp|"
     r"httpd|nginx|apache|www-data|nobody|daemon|mysql|redis|mongodb|elasticsearch|grafana|prometheus|nextcloud|plex|"
     r"syncthing|transmission|deluge|jellyfin|homeassistant|hass|frappe|odoo|gitlab|gitea|minecraft|"
     r"public|default|shared|all users)"
@@ -214,11 +222,17 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "10.96.0.0/16",
             "10.244.0.0/16",
             "172.17.0.0/16",
-            "100.100.100.100/32",
+            "100.100.100.100/32", "100.100.100.200/32",  # Tailscale's own DNS and metadata addresses
+            "100.101.102.103/32",  # Tailscale's public hello.ts.net demo node
+            "100.64.0.0/28",  # the first addresses Headscale hands out, and the usual sample tailnet address
+            "100.115.92.0/23",  # ChromeOS Android and Linux containers
+            "192.168.2.1/32", "192.168.8.1/32", "192.168.100.1/32",  # router and modem factory addresses
+            "10.5.0.2/32", "10.2.0.2/32", "10.64.0.1/32",  # NordVPN, Proton VPN and Mullvad give every customer these
+            "10.8.0.0/24",  # OpenVPN and wg-easy default client network
             # Defaults that tools hand out to everyone, so they say nothing about your own network:
             "10.42.0.0/16", "10.43.0.0/16",  # k3s pods and services
             "10.1.0.0/16", "10.152.183.0/24",  # MicroK8s pods and services
-            "10.88.0.0/16",  # Podman
+            "10.88.0.0/16", "10.89.0.0/16",  # Podman's default and the networks it creates
             "192.168.49.0/24",  # minikube
             "192.168.56.0/24",  # VirtualBox host-only network (Vagrant)
             "192.168.65.0/24",  # Docker Desktop
@@ -248,8 +262,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 # Only when used as an address (scheme, user@ or :port) so `threading.local` never matches.
                 "pattern": (
                     r"(?i)(?:(?<=://)|(?<=@))(?!(?:" + _GENERIC_HOST_LABELS + r")\.)"
-                    r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*(?<!\.svc\.cluster)\.(?:local|lan|home\.arpa|internal|localdomain)\b(?!\s*\()"
-                    r"|\b(?!(?:" + _GENERIC_HOST_LABELS + r")\.)[a-z0-9][a-z0-9-]*\.(?:lan|home\.arpa)\b(?=:\d|/|\s|$|[\"'`,)])"
+                    r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*(?<!\.svc\.cluster)\.(?:local|lan|home\.arpa|internal|localdomain)\b(?!\s*\(|\.[a-z])"
+                    r"|\b(?!(?:" + _GENERIC_HOST_LABELS + r"|self|this|cls|ctx|obj|config|settings|args|opts|options|props)\.)"
+                    r"[a-z0-9][a-z0-9-]*\.(?:lan|home\.arpa)\b(?=:[\d/~]|/|\s|$|[\"'`])"
                 ),
                 "message": "Internal hostname",
             },

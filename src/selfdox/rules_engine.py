@@ -182,6 +182,108 @@ def is_archive_path(rel_path: str) -> bool:
 
 
 _EXAMPLE_WORDS = re.compile(r"(?i)\be\.\s?g\.|\bfor example\b|\bexample:|\bsuch as\b|\bz\.\s?b\.|\bp\.\s?ex\.")
+# Words that mark a line as a sample: a form placeholder, "typically". Not example.com: people swap their own domain
+# for it and leave the real address beside it.
+_SAMPLE_LINE = re.compile(
+    r"(?i)\bplaceholder\s*[=:]|\btypically\b|\busually\b|\bi\.e\.?\s"
+    r"|\b(?:my|your)-?domain\.(?:com|org|net|tld)\b")
+# Program code (not settings): addresses in its comments and the ranges it defines are documentation and constants.
+_PROGRAM_FILE = re.compile(r"(?i)\.(?:m?[jt]sx?|cjs|vue|svelte|py|go|rs|java|kt|cs|swift|rb|php|dart|scala|c|cc|cpp|h|hpp|m|mm)$")
+_COMMENT_START = re.compile(r"^\s*(?://|#(?!!|\s*(?:define|include|if|ifdef|ifndef|elif|else|endif|undef|pragma)\b)|/?\*|--|;)")
+_NETWORK_RULES = frozenset({"homelab-lan-ip", "homelab-tailscale-ip", "homelab-ipv6-ula"})
+# Third-party licence lists name other people, not the owner.
+_THIRD_PARTY_FILE = re.compile(r"(?i)(?:^|/)(?:NOTICES?(?:\.\w+)?|THIRD[-_ ]?PARTY[^/]*|third_party/|vendor/|node_modules/"
+                               r"|ACKNOWLEDG[^/]*|CREDITS(?:\.\w+)?)$|(?:^|/)(?:third_party|vendor|node_modules)/"
+                               r"|./(?:LICEN[CS]E|COPYING)[^/]*$")
+# Code and themes copied in from other people: Hugo and Jekyll themes, vendored libraries.
+_RELEASE_KEY = re.compile(r"(?i)\b(?:release|signing|repository|repo|archive|packag\w*|automatic|apt|rpm|deb|builds?)\b")
+_VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendors/|third[-_]?party/|bower_components/"
+                       r"|node_modules/|site-packages/|\.?venv/|Pods/|Carthage/)")
+# Documentation pages: a made-up setting in a tutorial is the usual sample there.
+_DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
+
+
+_CLOUD_NETWORK_KEY = re.compile(r"(?i)\b(?:CidrBlock|cidr_blocks?|addressPrefix(?:es)?|ip_cidr_range|vpc_?cidr|VpcCidr)\b")
+_SERVICE_DIR = re.compile(r"(?<![\w.])/(?:etc|var/lib|var/log|opt|srv|usr/share)/([a-z_][a-z0-9_-]{2,31})\b")
+_CONTAINER_NETWORK = re.compile(r"(?i)\b(?:gateway|subnet|ipv4_address|ip_range|ipam)\b|^\s*[\w-]+:\s*\d")
+_DOCKER_RANGE = ipaddress.ip_network("172.16.0.0/12")
+
+
+def _in_docker_range(ip_str: str) -> bool:
+    try:
+        return ipaddress.ip_address(ip_str) in _DOCKER_RANGE
+    except ValueError:
+        return False
+
+
+_SVG_NUMBERS = re.compile(r"-?\d*\.?\d+(?:[\s,-]+-?\d*\.?\d+){12,}")  # drawing coordinates, not addresses
+_MOUNT_LINE = re.compile(r"(?i)(?:^|\s)(?:-v|--volume)[\s=]|\bVolume=|^\s*-\s+[\"']?(?:\.{0,2}/|~|\$\{?\w+|[\w.-]+:/)|\bbind\b|--mount")
+_MOUNT_TARGET = re.compile(r"(?:\S|%h|~)[^\s:]*:$")  # "./data:" or "%h/x:" right before: the folder inside a container
+
+
+_CLOUD_PATH = re.compile(r"(?i)(?:^|/)[^/]*(?:aws|ec2|azure|gcp|gce|lightsail|digitalocean|linode|hetzner|scaleway|vultr|cloudformation)[^/]*/")
+_ENV_REFERENCE = re.compile(
+    r"""(?i)^["']?(?:|\$\{?\w+\}?.*|op://.*|vault:.*|\{\{.*\}\}|<[^>]*>|changeme|change[-_]?me|xxx+|\*+|your[-_].*|replace[-_].*)["']?$""")
+
+
+def _only_references(text: str) -> bool:
+    """An env file whose every value points at a password manager or another variable holds no secret itself."""
+    values = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        values.append(line.split("=", 1)[1].split(" #", 1)[0].strip())
+    return bool(values) and all(_ENV_REFERENCE.match(v) for v in values)
+
+
+def _defines_range(line: str, matched: str, home_kind: bool = False) -> bool:
+    """"MustParsePrefix("100.64.1.0/24")": code that names a whole network, not one machine."""
+    m = re.search(re.escape(matched) + r"/(\d{1,3})\b", line)
+    if not m or int(m.group(1)) > (120 if ":" in matched else 20 if home_kind else 24):  # a LAN /24 may be the home
+        return False
+    try:  # the network itself (10.2.0.0/16), not one machine written with its mask (192.168.40.156/24)
+        return ipaddress.ip_network(f"{matched}/{m.group(1)}", strict=True) is not None
+    except ValueError:
+        return False
+
+
+def _in_template_expression(line: str, col: int) -> bool:
+    """True when the text at col sits inside an unclosed {{ ... }} or {% ... %} template expression."""
+    before = line[:col]
+    return before.rfind("{{") > before.rfind("}}") or before.rfind("{%") > before.rfind("%}")
+
+
+def _in_trailing_comment(line: str, col: int) -> bool:
+    """True when the text at col sits after a // comment marker that is not part of a URL."""
+    for m in re.finditer(r"(?<!:)//", line[:col]):
+        if line[:m.start()].count('"') % 2 == 0 and line[:m.start()].count("`") % 2 == 0:
+            return True
+    return False
+
+
+def _is_version_number(line: str, start: int, end: int) -> bool:
+    """"pkg==10.3.3.141" or conda's "libcufft=10.7.2.124=h4fbf590_0": a version that looks like an address."""
+    before, after = line[:start], line[end:]
+    return before.endswith(("==", "~=", ">=", "<=", "!=")) or after.startswith("=") or (
+        before.endswith(("v", "V")) and (len(before) == 1 or not before[-2].isalnum()))
+
+
+def _quiet_ula(ip_str: str) -> bool:
+    """ULA prefixes are meant to be random; "fd00:ec2::" or a tailnet service address like "fd7a:115c:a1e0::53" are not a home."""
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    if addr.version != 6:
+        return False
+    global_id = f"{int(addr) >> 80:010x}"[-10:]
+    if sum(ch != "0" for ch in global_id) <= 4 or global_id.startswith("123456") or len(set(global_id)) == 1:
+        return True  # fd00:ec2::, fd12:3456:: (the textbook sample)
+    return addr in _TAILSCALE_ULA and int(addr) & 0xFFFFFFFFFFFFFFFF <= 0xFFFF
+
+
+_TAILSCALE_ULA = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 
 def _is_large_pool(ip_str: str, rest: str) -> bool:
@@ -193,6 +295,57 @@ def _is_large_pool(ip_str: str, rest: str) -> bool:
         return ipaddress.ip_network(f"{ip_str}/{m.group(1)}", strict=True).network_address == ipaddress.ip_address(ip_str)
     except ValueError:
         return False
+
+
+def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) -> None:
+    """Sample addresses and folders: lines marked as examples, comments and ranges in program code, made-up ULAs."""
+    program = _PROGRAM_FILE.search(rel_path) is not None
+    folders = [p.lower() for p in rel_path.split("/")[:-1]]
+    service_dirs: set[str] | None = None
+    for f in findings:
+        if f.severity == "info" or f.rule_id.startswith("yours-") or not 0 < f.line_number <= len(lines):
+            continue
+        line = lines[f.line_number - 1]
+        matched = str(f.metadata.get("matched") or "")
+        why = ""
+        if f.rule_id == "homelab-tailnet-domain":
+            continue  # a tailnet name is unique to its owner, even when given "for example"
+        if _EXAMPLE_WORDS.search(line) or _SAMPLE_LINE.search(line):
+            why = "example"
+        elif program and f.rule_id != "homelab-lan-ip" and f.rule_id in _NETWORK_RULES and (
+                _COMMENT_START.match(line) or _in_trailing_comment(line, f.column - 1)):
+            why = "program comment"  # VPN and IPv6 addresses in code comments are format samples; home LAN ones are not
+        elif program and f.rule_id in _NETWORK_RULES and _defines_range(line, matched, f.rule_id == "homelab-lan-ip"):
+            why = "program range"
+        elif f.rule_id in _NETWORK_RULES and _in_template_expression(line, f.column - 1):
+            why = "template default"  # {{ '172.16.0.1' | ipmath(...) }}: a value the project computes for everyone
+        elif f.rule_id in _NETWORK_RULES and (_CLOUD_NETWORK_KEY.search(line) or (
+                _CLOUD_PATH.search(rel_path) and re.search(r"(?i)cidr|subnet", line))):
+            why = "cloud network"  # a VPC or virtual network in a cloud account, not a home
+
+        elif f.rule_id == "homelab-ipv6-ula" and _quiet_ula(matched):
+            why = "not a random home prefix"
+        elif f.rule_id == "homelab-local-path" and _MOUNT_TARGET.search(line[:max(f.column - 1, 0)]) and (
+                _MOUNT_LINE.search(line)):
+            why = "inside a container"  # -v ./data:/home/app/data, Volume=%h/x:/home/deno/functions
+        elif f.rule_id == "homelab-local-path":
+            user = matched.rstrip("/").rsplit("/", 1)[-1].lower()
+            if service_dirs is None:
+                service_dirs = {m.group(1).lower() for line in lines for m in _SERVICE_DIR.finditer(line)}
+            if len(user) >= 3 and (any(user in part for part in folders) or user in service_dirs):
+                why = "named after the project"  # /home/hubot in docker-hubot/, /home/derp in cmd/derper/, /etc/<app>
+        elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
+            why = "no-reply address"
+        elif f.rule_id == "homelab-local-domain" and matched.split(".", 1)[0].lower() in folders and "@" in line:
+            why = "named after the project"  # admin@doory.local in apps/doory/: the app's own default login
+        elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)(?:^|\.)example\.|^vsphere\.local$", matched):
+            why = "example"  # pve1.example.lan; vsphere.local is VMware's built-in sign-in domain
+        elif f.rule_id == "homelab-lan-ip" and _CONTAINER_NETWORK.search(line) and _in_docker_range(matched) and (
+                re.search(r"(?i)compose|network|docker|container", rel_path)):
+            why = "container network"
+        if why:
+            f.severity = "info"
+            f.metadata["softened"] = why
 
 
 def _soften_inline_tests(findings: list[Finding], lines: list[str]) -> None:
@@ -218,11 +371,15 @@ _USER_SET = re.compile(r"(?im)(?:^\s*USER\s+|--chown=|\bchown\s+(?:-R\s+)?|\bsu\
 _NAME_TOKEN = re.compile(r"(?<![\w/-])[a-z_][a-z0-9_-]{0,31}(?![\w/])")
 
 
+_ADMIN_USER = re.compile(r"""(?i)["']?admin_?user(?:name)?["']?\s*[:=]\s*["']([a-z_][a-z0-9_-]{0,31})["']""")
+
+
 def _users_created(text: str) -> set[str]:
     """Accounts a Dockerfile or setup script makes for itself; their home folders are not a person's."""
-    if not any(word in text for word in ("useradd", "adduser", "USER", "chown", "su -", "sudo -u")):
+    if not any(word in text for word in ("useradd", "adduser", "USER", "chown", "su -", "sudo -u", "dminUser", "dmin_user")):
         return set()
     names = {m.group(1) for m in _USER_SET.finditer(text)}
+    names.update(m.group(1) for m in _ADMIN_USER.finditer(text))
     for m in _USERADD_LINE.finditer(text):
         names.update(_NAME_TOKEN.findall(m.group(1).split("&&", 1)[0]))
     return names
@@ -468,8 +625,9 @@ class CustomRulesEngine:
                 if not ids:
                     continue
                 emails = [u for u in uids if "@" in u]
+                vendor = any(_RELEASE_KEY.search(u) for u in uids)  # "Docker Release (CE deb)": a vendor's package key
                 findings.append(Finding(
-                    checker="homelab-guard", rule_id="pgp-public-key", severity="warning" if emails else "info",
+                    checker="homelab-guard", rule_id="pgp-public-key", severity="warning" if emails and not vendor else "info",
                     file_path=rel_path, line_number=number,
                     message=f"PGP public key {ids[0]}" + (f" of {uids[0]}" if uids else "")
                     + ": it names its owner, and signed commits elsewhere lead back to it",
@@ -505,6 +663,10 @@ class CustomRulesEngine:
 
         if findings and rel_path.endswith(".rs") and "#[cfg(test)]" in text:
             _soften_inline_tests(findings, lines)
+        if findings and _VENDORED.search(rel_path):
+            for f in findings:  # someone else's theme or library: its author's folders and addresses, not yours
+                if f.checker != "secrets" and not f.rule_id.startswith("yours-") and f.severity != "info":
+                    f.severity, f.metadata["softened"] = "info", "someone else's code"
         return findings, suppressed
 
     def _scan_pii(self, rel_path: str, lines: list[str], text: str) -> tuple[list[Finding], int]:
@@ -515,6 +677,7 @@ class CustomRulesEngine:
         suppressed = 0
         in_tests = matches_any_glob(rel_path, self.test_globs)
         translated = _TRANSLATION_FILE.search(rel_path) is not None
+        third_party = _THIRD_PARTY_FILE.search(rel_path) is not None
         for line_num, line in enumerate(lines, start=1):
             for hit in find_pii(line, rules):
                 if self._is_line_suppressed(line, hit.rule.rule_id):
@@ -526,7 +689,10 @@ class CustomRulesEngine:
                         checker="personal-data",
                         rule_id=hit.rule.rule_id,
                         severity="info" if (in_tests or is_mock_line(line)
-                                            or (translated and hit.rule.rule_id == "personal-phone")) else hit.rule.severity,
+                                            or (translated and hit.rule.rule_id == "personal-phone")
+                                            or (hit.rule.rule_id == "personal-email" and (
+                                                third_party or line[:hit.start].lower().endswith("mailto:"))))
+                        else hit.rule.severity,
                         file_path=rel_path,
                         line_number=line_num,
                         column=hit.start + 1,
@@ -558,6 +724,7 @@ class CustomRulesEngine:
         findings: list[Finding] = []
         suppressed = 0
         in_tests = matches_any_glob(rel_path, self.test_globs)
+        in_docs = _DOCS_FILE.search(rel_path) is not None
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:
                 continue
@@ -570,6 +737,10 @@ class CustomRulesEngine:
                     suppressed += 1
                     continue
                 severity = hit.rule.severity
+                if hit.rule.rule_id == "secret-url-credentials" and re.search(r"(?i)@[\w.-]*\bexample\.(?:com|net|org)\b", line):
+                    severity = "info"  # a sample connection string
+                if hit.rule.generic and in_docs:
+                    severity = "info"  # a made-up setting in a tutorial; real key formats keep their level
                 if in_tests:
                     severity = "info" if hit.rule.generic else (
                         "warning" if hit.rule.rule_id == "secret-private-key" else severity
@@ -686,6 +857,9 @@ class CustomRulesEngine:
             return found, 0, not found
         else:
             text = raw.decode("utf-8", errors="ignore")
+        if by_name and by_name.rule_id == "risky-env-file" and by_name.severity != "info" and _only_references(text):
+            by_name.severity = "info"
+            by_name.metadata["softened"] = "only references to a password manager or other variables"
         findings, suppressed = self.scan_text(rel_path, text)
         return named + findings, suppressed, False
 
@@ -876,7 +1050,7 @@ class CustomRulesEngine:
                 probe.append(octet)
             else:
                 templated = True
-                probe.append("1")
+                probe.append("77")  # not .1: a router's own factory address is generic, the subnet is not
         return ".".join(probe) if templated else None
 
     def _is_benign_traversal(self, rel_path: str, line: str, match_start: int) -> bool:
@@ -898,6 +1072,7 @@ class CustomRulesEngine:
         if not (ipv4_hit or template_hit or ipv6_hit or hostname_rules or path_rules):
             return findings, suppressed
         made_here = _users_created(text) if path_rules else set()
+        svg = rel_path.lower().endswith(".svg")
 
         for line_num, line in enumerate(lines, start=1):
             # 1. IPv4 CIDR checks
@@ -905,6 +1080,8 @@ class CustomRulesEngine:
                 ip_str = match.group(1)
                 rule = self._match_ip(ip_str)
                 if rule is None or self._names_whole_range(rule, ip_str, line[match.end(1):]):
+                    continue
+                if _is_version_number(line, match.start(1), match.end(1)) or (svg and _SVG_NUMBERS.search(line)):
                     continue
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1
@@ -938,11 +1115,12 @@ class CustomRulesEngine:
                 if self._is_line_suppressed(line, rule.rule_id):
                     suppressed += 1
                     continue
+                loose = sum(not o.isdigit() for o in template.split(".")) >= 2  # 192.168.x.x says nothing
                 findings.append(
                     Finding(
                         checker="homelab-guard",
                         rule_id=rule.rule_id,
-                        severity=self._ip_severity(rule, probe),
+                        severity=Severity.INFO.value if loose else self._ip_severity(rule, probe),
                         file_path=rel_path,
                         line_number=line_num,
                         column=match.start(1) + 1,
@@ -1021,6 +1199,9 @@ class CustomRulesEngine:
                         )
                     )
 
+        if findings:
+            _soften_samples(findings, lines, rel_path)
+
         # Fixtures and tests are full of invented addresses: keep them visible but non-blocking.
         if self.test_severity and findings and matches_any_glob(rel_path, self.test_globs):
             cap = _SEVERITY_ORDER.index(Severity.from_str(self.test_severity).value)
@@ -1034,6 +1215,14 @@ class CustomRulesEngine:
     @staticmethod
     def _names_whole_range(rule: _CompiledCidrRule, ip_str: str, rest: str) -> bool:
         """True for "10.0.0.0/8" style text that names a standard range rather than a real network."""
+        if rest.startswith("-") and ipaddress.ip_address(ip_str) == rule.network.network_address:
+            return True  # "fc00::-fdff:ffff:..." spells the whole range out
+        mask = re.match(r"/(255\.\d{1,3}\.\d{1,3}\.\d{1,3})\b", rest)
+        if mask:  # 172.16.0.0/255.240.0.0
+            try:
+                rest = f"/{ipaddress.ip_network(f'0.0.0.0/{mask.group(1)}').prefixlen}"
+            except ValueError:
+                return False
         m = re.match(r"/(\d{1,3})(?!\d)", rest)
         return bool(m) and int(m.group(1)) == rule.network.prefixlen and (
             ipaddress.ip_address(ip_str) == rule.network.network_address

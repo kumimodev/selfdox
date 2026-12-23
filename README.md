@@ -286,7 +286,8 @@ block lists, `<placeholders>` and keys named as fake are recognised as such.
 
 Measured on 14 well-known repositories, including Flask, FastAPI, Immich, popular dotfiles and homelab setups, with
 gitleaks installed: **the only blocking results were 3 private keys**, committed on purpose as examples. See the
-[benchmark](docs/benchmark.md), and run it yourself.
+[benchmark](docs/benchmark.md), and run it yourself. On 2,032 hand-checked warnings from 184 repositories,
+**96% were real** ([how this was measured](docs/accuracy.md)).
 
 | Speed | |
 |---|---|
@@ -344,7 +345,7 @@ in depth, and it cannot take back what was already copied. It finds the common, 
 ## More
 
 [Commands](docs/usage.md) · [How projects get linked](docs/unmasking.md) · [Everything it finds](docs/detectors.md) · [Configuration](docs/configuration.md) ·
-[CI](docs/ci.md) · [How it works](docs/architecture.md) · [Benchmark](docs/benchmark.md) ·
+[CI](docs/ci.md) · [How it works](docs/architecture.md) · [Benchmark](docs/benchmark.md) · [Accuracy](docs/accuracy.md) ·
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 <div align="center">

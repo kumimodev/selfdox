@@ -580,7 +580,8 @@ def test_keys_in_tests_and_docs_warn_instead_of_blocking(config, tmp_path: Path)
          leak("src/settings.py"), leak("README.md")],
         ["tests/**"],
     )
-    assert [f.severity for f in found] == ["warning", "warning", "warning", "error", "error"]
+    # a token in a tutorial page or a test is a sample: a note; elsewhere in docs and examples it warns
+    assert [f.severity for f in found] == ["info", "info", "warning", "error", "error"]
 
 
 def test_init_learns_saved_wifi_names_and_blocks_them(monkeypatch) -> None:
@@ -775,3 +776,111 @@ def test_textbook_names_service_accounts_and_guesses_in_tests_are_quiet() -> Non
     guess = Finding(checker="trufflehog", rule_id="history-uri", severity="warning", file_path="git:abc:net/proxy_test.go",
                     line_number=3, message="Possible URI key or password", metadata={"softened": "unconfirmed TruffleHog guess"})
     assert _soften_example_secrets([guess], engine.test_globs)[0].severity == "info"
+
+
+# --- Accuracy round (23 Dec): samples, code constants and copied-in code are notes; real leaks stay warnings. ---
+# Every value below is a benign unit-test mock.
+
+def _levels(engine: CustomRulesEngine, path: str, text: str, rule: str) -> list[str]:
+    return [f.severity for f in engine.scan_bytes(path, f"{text}\n".encode())[0] if f.rule_id == rule]
+
+
+@pytest.fixture(scope="module")
+def plain_engine() -> CustomRulesEngine:
+    return CustomRulesEngine(load_config(private_config="none", detect_self=False))
+
+
+@pytest.mark.parametrize(("path", "text", "rule", "level"), [
+    # versions that look like addresses are not addresses at all
+    ("pyproject.toml", '"nvidia-curand-cu12==10.3.3.141"', "homelab-lan-ip", None),
+    ("env.yaml", "  - libcufft=10.7.2.124=h4fbf590_0", "homelab-lan-ip", None),
+    # form placeholders and "typically" lines are samples
+    ("Device.vue", 'placeholder="192.168.37.5"', "homelab-lan-ip", "info"),
+    # program code: VPN addresses in comments, whole ranges it defines
+    ("net/routes.go", '// peer 100.97.14.52 answered', "homelab-tailscale-ip", "info"),
+    ("net/routes.go", 'var r = netip.MustParsePrefix("10.212.0.0/16")', "homelab-lan-ip", "info"),
+    # ...but a home LAN address in code, or a /24 the code firewalls, stays a warning
+    ("src/lib/monitor.ts", "// Mac Mini (192.168.31.2) status", "homelab-lan-ip", "warning"),
+    ("apply.py", 'rule = "ip saddr 192.168.4.0/24 accept"', "homelab-lan-ip", "warning"),
+    # a #define is code, not a comment
+    ("config.h", '#define PEER_IP "100.118.204.29"', "homelab-tailscale-ip", "warning"),
+    # cloud networks, template defaults, container networks
+    ("stack.yaml", "CidrBlock: 172.16.254.0/23", "homelab-lan-ip", "info"),
+    ("config.cfg", "{{ '172.16.0.1' | ansible.utils.ipmath(1) }}", "homelab-lan-ip", "info"),
+    ("compose/networks.yml", "gateway: 172.25.0.1", "homelab-lan-ip", "info"),
+    # addresses every customer of a VPN or tool gets
+    ("wg0.conf", "Address = 10.5.0.2/32", "homelab-lan-ip", "info"),
+    ("notes.md", "first node is 100.64.0.1", "homelab-tailscale-ip", "info"),
+    # IPv6 samples and spelled-out ranges
+    ("routes.h", 'prefix "fd12:3456::/64" here', "homelab-ipv6-ula", "info"),
+    ("turn.conf", "denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "homelab-ipv6-ula", "info"),
+    ("net/ula.conf", "prefix fd3b:9a41:c07e:10::/64", "homelab-ipv6-ula", "warning"),
+    # an "example.com" next to a real address does not make the address a sample
+    ("docs/edge.md", "openssl s_client -connect 192.168.9.64:443 -servername edge.example.com", "homelab-lan-ip", "warning"),
+])
+def test_samples_and_constants_are_notes(plain_engine: CustomRulesEngine, path: str, text: str, rule: str,
+                                         level: str | None) -> None:
+    assert _levels(plain_engine, path, text, rule) == ([level] if level else []), text
+
+
+@pytest.mark.parametrize(("path", "text", "level"), [
+    ("docker-hubot/main.yml", "VOLUME /home/hubot/scripts", "info"),          # named after the project folder
+    ("uninstall.sh", "rm -rf /etc/homelabmgr /home/homelabmgr/.ssh", "info"),  # the app's own account
+    ("apps/wger/wger.container", "Volume=%h/vols/wger:/home/wger/db:Z", "info"),  # inside a container
+    ("compose.yml", "      - ./data:/home/filebrowser/data", "info"),
+    ("themes/cupper/exampleSite/post.md", "syncing /Users/quoha/Sites/zafta", "info"),  # someone else's theme
+    ("bashrc", "export PATH=/opt/riscv/bin:/home/hackoverflow/.cargo/bin:$PATH", "warning"),  # PATH is not a mount
+    ("LaunchDaemons/com.mquill.kanata.plist", "<string>/Users/mquill/.cargo/bin/kanata</string>", "warning"),
+])
+def test_service_and_container_folders(plain_engine: CustomRulesEngine, path: str, text: str, level: str) -> None:
+    assert _levels(plain_engine, path, text, "homelab-local-path") == [level], text
+
+
+def test_local_names_samples_and_attributes(plain_engine: CustomRulesEngine) -> None:
+    assert _levels(plain_engine, "auth.ts", "return `${id}@noreply.uptime.internal`", "homelab-local-domain") == ["info"]
+    assert _levels(plain_engine, "a.json", '"admin": "https://models.internal.example.com:9443"', "homelab-local-domain") == []
+    assert _levels(plain_engine, "README.md", "endpoint = https://pve1.example.lan:8006", "homelab-local-domain") == ["info"]
+    assert _levels(plain_engine, "apps/doory/app.json", '"user": "admin@doory.local"', "homelab-local-domain") == ["info"]
+    assert _levels(plain_engine, "worker.py", 'self.job("lan", self.lan)', "homelab-local-domain") == []
+    assert _levels(plain_engine, "backup.sh", "rsync -a /srv nas.quill.lan:/backups", "homelab-local-domain") == ["warning"]
+
+
+def test_emails_published_on_purpose_and_third_party(plain_engine: CustomRulesEngine) -> None:
+    mock = "marjorie.quill.home@gmail.com"
+    assert _levels(plain_engine, "index.html", f'<a href="mailto:{mock}">Email</a>', "personal-email") == ["info"]
+    assert _levels(plain_engine, "native/NOTICES", f"Copyright (c) 2016 Someone <{mock}>", "personal-email") == ["info"]
+    assert _levels(plain_engine, "models/LICENSE", f"Copyright (c) 2020 Someone <{mock}>", "personal-email") == ["info"]
+    assert _levels(plain_engine, "dotfiles/.gitconfig", f"  email = {mock}", "personal-email") == ["warning"]
+
+
+def test_docs_settings_env_references_and_sample_keys(plain_engine: CustomRulesEngine) -> None:
+    sample = "SECRET_KEY = '192b9bdd22ab9ed4d12e236c78afcb9a393ec15f71bbf5dc987d54727823bcbf'"
+    assert _levels(plain_engine, "docs/config.rst", sample, "secret-generic-assignment") == ["info"]
+    assert _levels(plain_engine, "app/settings.py", sample, "secret-generic-assignment") == ["warning"]
+    refs = 'export CLOUDFLARE_API_TOKEN="op://vault/cf/token"\nexport TF_VAR_env=$ENVIRONMENT\n'
+    assert [f.severity for f in plain_engine.scan_bytes("deployment/.env", refs.encode())[0]
+            if f.rule_id == "risky-env-file"] == ["info"]
+    assert _levels(plain_engine, "vault.yaml.example", 'token: "ghp_abcdEFGH1234ijklMNOP5678qrstUVWX9012"',
+                   "secret-github-token") == []
+    assert _levels(plain_engine, "e2e.ts", "maxTokens: 'HIVE_E2E_MAX_TOKENS',", "secret-generic-assignment") == []
+    assert _levels(plain_engine, "porch.yaml", '  password: "plum-Orchard-88-lantern"', "secret-generic-assignment") == ["warning"]
+    url = "#   http://bot:Gt7xQ9mL2v@gate.example.net:8080"
+    assert _levels(plain_engine, "values.yaml", url, "secret-url-credentials") == ["info"]
+
+
+def test_device_hotspots_and_placeholder_wifi_names(plain_engine: CustomRulesEngine) -> None:
+    for name in ("Mud-Room-Esphome", "TV Lift Fallback", "YourWiFiSSID", "..."):
+        assert _levels(plain_engine, "esphome/x.yaml", f'wifi:\n  ssid: "{name}"', "personal-wifi-name") == [], name
+    assert _levels(plain_engine, "esphome/x.yaml", 'wifi:\n  ssid: "QuillNest-5G"', "personal-wifi-name") == ["warning"]
+
+
+def test_mac_after_hardware_ethernet(plain_engine: CustomRulesEngine) -> None:
+    text = "host printer { hardware ethernet 3c:52:82:4a:7e:19; }"
+    assert _levels(plain_engine, "dhcpd.conf", text, "personal-mac-address") == ["warning"]
+
+
+def test_log_lines_that_only_say_whether_a_key_is_set() -> None:
+    from selfdox.code_privacy import personal_variable
+    assert personal_variable('`key=${p.apiKey ? "set" : "unset"}`') is None
+    assert personal_variable("'refresh token:', Boolean(t?.refresh_token)") is None
+    assert personal_variable("f\"login {user.email}\"") == "user.email"

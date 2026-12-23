@@ -24,7 +24,7 @@ _SENSITIVE = re.compile(
     r"|(?:access|auth|refresh|api|bearer|session|id)_?token|api_?key|secret_?key|client_?secret|otp"
     r"|remote_?addr|(?:client|remote|user|visitor)_?ip|x_?forwarded_?for)(?![\w])")
 _HARMLESS = re.compile(r"(?i)(?:^|[._])(?:is|has|no|valid|validate|check|min|max|reset|new_?user|len|count|missing|invalid|field|label|placeholder)(?:[._]|$)")
-_WRAPPED = re.compile(r"(?i)(?:mask|redact|hash|len|sha\d*|md5|bool|count|exists|isset|empty|type|anonymi[sz]e)\w*\s*\(\s*$")
+_WRAPPED = re.compile(r"(?i)(?:mask|redact|hash|len|sha\d*|md5|bool|count|exists|isset|empty|type|anonymi[sz]e)\w*\s*\(\s*(?:[\w$]+\??\.)*$")
 _STRING = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`")
 _HOLE = re.compile(r"\$?\{([^{}]{1,80})\}|#\{([^{}]{1,80})\}")
 _LOG_CALL_RE = (r"(?:\b(?:logger|logging|log|LOG|Log|console|logcat|slog|zap|winston|pino|syslog)\s*\.\s*"
@@ -63,6 +63,8 @@ def personal_variable(args: str) -> str | None:
             if _HARMLESS.search(prefix) or _WRAPPED.search(part[: m.start()]):
                 continue
             after = part[m.end():m.end() + 3]
+            if re.match(r"\s*\?(?![.?])|\$?/", part[m.end():m.end() + 4]):
+                continue  # `${apiKey ? "set" : "unset"}` or /apiKey$/: only whether it is there
             if after.startswith("(") or re.match(r"\s*[:=](?!=)", after) and part is code:
                 continue  # a function call or a keyword argument name, not the value
             return prefix + name
@@ -140,7 +142,8 @@ CODE_RULES: tuple[CodeRule, ...] = (
     _rule("code-docker-baked-secret", "Key file copied into a container image", "warning", {".dockerfile"},
           ("COPY", "ADD"),
           r"^\s*(?:COPY|ADD)\s+(?:--\S+\s+)*(?:\S+\s+)*?(?:\S*/)?(?:\.env|id_rsa|id_ed25519|\.pypirc|\.netrc"
-          r"|\.aws|\.ssh|credentials\.json|service[-_]?account[\w-]*\.json|[\w-]+\.pem)(?=/?\s+\S)",
+          r"|\.aws|\.ssh|credentials\.json|service[-_]?account[\w-]*\.json"
+          r"|(?![\w-]*(?:roots?|ca|cacert|ca-bundle|chain|fullchain|cert|certs|certificates?|public|pub)\.pem)[\w-]+\.pem)(?=/?\s+\S)",
           "the file stays in the image even if a later step deletes it. Use a build secret (RUN --mount=type=secret)"),
     _rule("code-docker-baked-secret", "Package settings copied into a container image", "info", {".dockerfile"},
           (".npmrc",),

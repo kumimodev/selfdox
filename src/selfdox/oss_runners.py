@@ -79,6 +79,16 @@ def safe_redacted(text: str) -> str:
     return mask(text) if text.startswith("-----BEGIN") else redact(text)[:120]
 
 
+def _plausible_guess(secret: str) -> bool:
+    """gitleaks' entropy guesses go through the same test as selfdox's own: names, slugs, versions are not keys."""
+    from .secrets import SECRET_RULES, _plausible
+
+    generic = next((r for r in SECRET_RULES if r.rule_id == "secret-generic-assignment"), None)
+    if re.match(r"\d+\.\d+\.", secret):
+        return False  # a version number
+    return generic is None or _plausible(generic, secret)
+
+
 def _gitleaks_finding(leak: dict[str, Any], file_path: str, severity: str) -> Finding:
     """Convert one result, masking the secret here. gitleaks' own redaction would hide whether two
     results are the same secret, and its raw output only ever travels through a pipe."""
@@ -90,8 +100,8 @@ def _gitleaks_finding(leak: dict[str, Any], file_path: str, severity: str) -> Fi
     return Finding(
         checker="gitleaks",
         rule_id=rule_id,
-        # "generic" rules guess from entropy: worth a look, not worth blocking a commit.
-        severity="warning" if rule_id.startswith("generic") else severity,
+        # "generic" rules guess from entropy: worth a look, not worth blocking a commit. A version number is no key.
+        severity=("info" if not _plausible_guess(secret) else "warning") if rule_id.startswith("generic") else severity,
         file_path=file_path,
         line_number=int(leak.get("StartLine", 1) or 1),
         column=max(1, int(leak.get("StartColumn", 1) or 1)),

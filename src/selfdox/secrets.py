@@ -101,7 +101,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)example|placeholder|changeme|change[-_]?me|your[-_]|dummy|sample|redacted|replace|insert|"
-    r"password|secret|notreal|fake|xxxx|\*{3,}|\.{3,}|0{8,}|1234567"
+    r"password|secret|notreal|fake|xxxx|\*{3,}|\.{3,}|0{8,}|1234567|abcd"
 )
 
 
@@ -138,8 +138,11 @@ def _plausible(rule: SecretRule, value: str) -> bool:
     if re.fullmatch(r"0x[0-9a-fA-F]{40}", value):
         return False
     # Dotted identifiers, URLs, paths and plain slugs are config references, not credentials.
-    if re.match(r"(?i)^(?:https?:|/|\./|[a-z_]+\.[a-z_.]+$|[a-z]+(?:[-_][a-z0-9]+)+$)", value):
-        return False
+    if re.match(r"(?i)^(?:https?:|/|\./|[a-z_]+\.[a-z_.]+$)", value) or re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", value):
+        return False  # a URL, a path, a dotted name, or the name of another variable (HIVE_E2E_TIMEOUT_MS)
+    if re.match(r"(?i)^[a-z]+(?:[-_][a-z0-9]{1,15})+$", value) and not (
+            re.search(r"[-_]\d+(?:[-_]|$)", value) and re.search(r"[A-Z]", value) and re.search(r"[a-z]", value)):
+        return False  # "client-RS256-tokens" is a slug; "plum-Orchard-88-lantern" (words, a capital, a number) is a passphrase
     return entropy(value) >= 3.5
 
 
