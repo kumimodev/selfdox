@@ -40,7 +40,7 @@ from .profiles import (
     is_telegram_code,
 )
 from .risky_files import check_file_name
-from .secrets import UNQUOTED_RULE, SecretRule, find_secrets, fingerprint, mask, redact, rules_present
+from .secrets import SECRET_RULES, UNQUOTED_RULE, SecretRule, find_secrets, fingerprint, mask, redact, rules_present
 from .signing import public_key_block
 from .ssh_keys import find_keys
 
@@ -197,6 +197,32 @@ def is_likely_binary(data: bytes) -> bool:
         if (control_bytes / len(sample)) > 0.15:
             return True
         return shannon_entropy(sample) > 5.5
+
+
+_HELM_DEPENDENCY = re.compile(r"(?:^|/)charts/[\w.-]+-\d[\w.+-]*\.tgz!/")
+_YAML_BLOCK_KEY = re.compile(r"^(\s*)([\w.-]*(?:password|passwd|secret|token|api[_-]?key)[\w.-]*)\s*:\s*[|>][-+]?\s*$", re.I)
+_YAML_BLOCK_ANYWHERE = re.compile(r"(?im)(?:password|passwd|secret|token|api[_-]?key)[\w.-]*\s*:\s*[|>][-+]?\s*$")
+_YAML_BLOCK_VALUE = re.compile(r"^\s+(\S{12,200})\s*$")
+_K8S_SECRET = re.compile(r"(?m)^kind:\s*[\"']?Secret[\"']?\s*$")
+_K8S_DATA_LINE = re.compile(r"^\s+([\w.-]+):\s+[\"']?([A-Za-z0-9+/]{8,}={0,2})[\"']?\s*$")
+
+
+_GENERIC_RULE = next(r for r in SECRET_RULES if r.rule_id == "secret-generic-assignment")
+
+
+def _b64_text(value: str) -> str | None:
+    """The text a base64 value holds, or None when it holds bytes (a certificate, a binary key)."""
+    import base64
+    import binascii
+    try:
+        raw = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return text if text and all(c.isprintable() or c in "\n\r\t" for c in text) else None
 
 
 def _looks_like_archive(raw: bytes) -> bool:
@@ -757,6 +783,9 @@ class CustomRulesEngine:
                 ))
 
         active_secrets = rules_present(text) if self.secrets_enabled else ()
+        if (self.secrets_enabled and not active_secrets and rel_path.lower().endswith((".yml", ".yaml"))
+                and _YAML_BLOCK_ANYWHERE.search(text)):
+            active_secrets = (_GENERIC_RULE,)  # password: | with the value on the next line
         if active_secrets:
             s_findings, s_sup = self._scan_secrets(rel_path, lines, active_secrets)
             findings.extend(s_findings)
@@ -765,6 +794,8 @@ class CustomRulesEngine:
             for f in findings:
                 if f.checker != "secrets":
                     f.snippet = redact(f.snippet)
+        if self.secrets_enabled and "Secret" in text and _K8S_SECRET.search(text[:50_000]):
+            findings = self._decoded_secret_values(rel_path, lines, findings, matches_any_glob(rel_path, self.test_globs))
 
         if findings and rel_path.endswith(".rs") and "#[cfg(test)]" in text:
             _soften_inline_tests(findings, lines)
@@ -777,6 +808,10 @@ class CustomRulesEngine:
                 if (f.checker != "secrets" or f.rule_id == "secret-generic-assignment") and not f.rule_id.startswith(
                         "yours-") and not f.metadata.get("own") and f.severity != "info":
                     f.severity, f.metadata["softened"] = "info", "someone else's code"
+        if findings and _HELM_DEPENDENCY.search(rel_path):
+            for f in findings:  # charts/<name>-<version>.tgz: a chart `helm dependency update` downloaded
+                if f.severity != "info" and not f.metadata.get("own"):
+                    f.severity, f.metadata["softened"] = "info", "a downloaded Helm chart"
         return findings, suppressed
 
     def _scan_pii(self, rel_path: str, lines: list[str], text: str) -> tuple[list[Finding], int]:
@@ -837,10 +872,21 @@ class CustomRulesEngine:
         in_docs = _DOCS_FILE.search(rel_path) is not None or _SCANNER_CONFIG.search(rel_path) is not None
         if UNQUOTED_RULE in rules and not _SETTINGS_FILE.search(rel_path):
             rules = tuple(r for r in rules if r is not UNQUOTED_RULE)
+        yaml = rel_path.lower().endswith((".yml", ".yaml"))
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:
                 continue
-            for hit in find_secrets(line, rules):
+            hits = list(find_secrets(line, rules))
+            masked_here: set[str] = set()  # values that only count with the line above: mask them by hand
+            if yaml and line_num > 1 and (block := _YAML_BLOCK_KEY.match(lines[line_num - 2])) and (
+                    value := _YAML_BLOCK_VALUE.match(line)) and len(line) - len(line.lstrip()) > len(block.group(1)):
+                # password: |  with the value on the next line: judge it as if it were written key: "value"
+                shown = f'{block.group(2)}: "{value.group(1)}"'
+                for hit in find_secrets(shown, (_GENERIC_RULE,)):
+                    start = line.index(value.group(1))
+                    hits.append(type(hit)(hit.rule, hit.value, start, start + len(hit.value)))
+                    masked_here.add(hit.value)
+            for hit in hits:
                 if hit.rule.rule_id == "secret-private-key" and not _KEY_BODY_RE.search(
                     "\n".join([line[hit.end:], *lines[line_num : line_num + 6]]).replace("\\n", "\n").split("-----END", 1)[0]
                 ):
@@ -857,7 +903,10 @@ class CustomRulesEngine:
                     severity = "info" if hit.rule.generic else (
                         "warning" if hit.rule.rule_id == "secret-private-key" else severity
                     )
-                shown = redact(excerpt(line, hit.start))
+                source = line
+                for value in masked_here:  # mask the whole line first, then cut: a long value never shows in part
+                    source = source.replace(value, mask(value))
+                shown = redact(excerpt(source, hit.start))
                 findings.append(
                     Finding(
                         checker="secrets",
@@ -872,6 +921,49 @@ class CustomRulesEngine:
                     )
                 )
         return findings, suppressed
+
+    def _decoded_secret_values(self, rel_path: str, lines: list[str], findings: list[Finding],
+                               in_tests: bool) -> list[Finding]:
+        """A Kubernetes Secret stores its values base64-encoded: decode each one and check what is really there,
+        including the logins inside a registry config (.dockerconfigjson). The encoded text alone says little."""
+        decoded_lines: set[int] = set()
+        extra: list[Finding] = []
+        for line_num, line in enumerate(lines, start=1):
+            m = _K8S_DATA_LINE.match(line)
+            if not m or self._is_line_suppressed(line, "secret"):
+                continue
+            key, plain = m.group(1), _b64_text(m.group(2))
+            if plain is None:
+                continue
+            decoded_lines.add(line_num)  # judged by what it holds from here on, as if it were written in plain text
+            texts = [f"{key}: {plain}" if "\n" not in plain else plain]
+            for auth in re.findall(r'"auth"\s*:\s*"([A-Za-z0-9+/=]{8,})"', plain):  # registry logins: user:token
+                if (inner := _b64_text(auth)) and ":" in inner:
+                    user, _, token = inner.partition(":")
+                    texts.append(f"https://{user}:{token}@registry\ntoken: \"{token}\"")
+            for text in texts:
+                for sub in text.split("\n")[:50]:
+                    for hit in find_secrets(sub):
+                        if hit.rule.rule_id in ("secret-private-key", "secret-private-key-encoded"):
+                            continue  # the encoded-key rule already reports keys stored this way
+                        severity = hit.rule.severity
+                        if in_tests:
+                            severity = "info" if hit.rule.generic else severity
+                        extra.append(Finding(
+                            checker="secrets", rule_id=hit.rule.rule_id, severity=severity, file_path=rel_path,
+                            line_number=line_num, column=m.start(2) + 1,
+                            message=f"{hit.rule.name} (base64-encoded in a Kubernetes Secret): {mask(hit.value)}",
+                            snippet=redact(f"{key}: base64 of {mask(hit.value)}"),
+                            metadata={"fingerprint": fingerprint(hit.value), "decoded": True},
+                        ))
+        # What the decoded value says replaces the guess made from its encoded form.
+        kept = [f for f in findings if not (f.line_number in decoded_lines and f.rule_id == "secret-generic-assignment")]
+        seen: set[tuple[int, str]] = set()
+        for f in extra:
+            if (f.line_number, f.metadata["fingerprint"]) not in seen:
+                seen.add((f.line_number, f.metadata["fingerprint"]))
+                kept.append(f)
+        return kept
 
     def is_metadata_path(self, rel_path: str) -> bool:
         """Photos and documents are inspected for metadata even though text scanning skips them."""

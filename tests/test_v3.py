@@ -1468,3 +1468,45 @@ def test_hostile_archives_stay_fast(engine) -> None:
                       ("broken.zip", nest[: len(nest) // 2]), ("junk.tar.gz", b"\x1f\x8b" + b"\x00" * 500)):
         engine.scan_bytes(name, raw)
     assert time.perf_counter() - start < 10
+
+
+# Round 5 (24 Dec): Kubernetes Secrets are judged by what their base64 values hold; YAML block values. Benign mocks.
+def _k8s_secret(key: str, plain: str) -> str:
+    import base64
+    value = base64.b64encode(plain.encode()).decode()
+    return f"apiVersion: v1\nkind: Secret\nmetadata:\n  name: app\ntype: Opaque\ndata:\n  {key}: {value}\n"
+
+
+def test_kubernetes_secret_values_are_decoded(engine) -> None:
+    import base64
+    token = "ghp_" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7D"
+    registry = base64.b64encode(f"bob:{token}".encode()).decode()
+    cases = {
+        "api-key": ("sk-proj-" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq1Bc6Hd3M", "secret-openai-key", "error"),
+        "DATABASE_URL": ("postgres://app:" + "Zq8x7Lp2Xc9Rt7" + "@db:5432/app", "secret-url-credentials", "warning"),
+        ".dockerconfigjson": ('{"auths":{"ghcr.io":{"auth":"' + registry + '"}}}', "secret-github-token", "error"),
+    }
+    for key, (plain, rule, level) in cases.items():
+        findings = engine.scan_text("k8s/secret.yaml", _k8s_secret(key, plain))[0]
+        assert rules(findings).get(rule) == level, (key, rules(findings))
+        assert all("Lp2Xc9" not in f.snippet and "Lp2Xc9" not in f.message for f in findings)
+
+
+@pytest.mark.parametrize("plain", ["password", "changeme", "devpassword", "admin"])
+def test_kubernetes_placeholder_values_stay_quiet(engine, plain: str) -> None:
+    assert not [f for f in engine.scan_text("k8s/secret.yaml", _k8s_secret("password", plain))[0] if f.severity != "info"]
+
+
+def test_yaml_block_values_are_found_and_masked(engine) -> None:
+    value = "Zq8x7Lp2Xc9Rt7Yw" * 11  # long enough that a cut snippet would show part of it
+    for text in ("db:\n  password: |\n    Zq8x7Lp2Xc9Rt7Yw\n", f"db:\n  password: >-\n    {value[:190]}\n"):
+        findings = engine.scan_text("config.yml", text)[0]
+        assert rules(findings).get("secret-generic-assignment") == "warning"
+        assert all("Lp2Xc9" not in f.snippet for f in findings)
+    assert not engine.scan_text("config.yml", "db:\n  token: |\n    ${TOKEN_FROM_ENV}\n")[0]
+    assert not engine.scan_text("ci.yml", "script: |\n  echo hello world again\n")[0]
+
+
+def test_a_downloaded_helm_chart_is_someone_elses_code(engine) -> None:
+    findings = engine.scan_text("helm/charts/redis-25.0.0.tgz!/redis/Chart.yaml", "- email: chartauthor@gmail.com\n")[0]
+    assert findings and all(f.severity == "info" for f in findings)
