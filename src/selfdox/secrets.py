@@ -103,7 +103,15 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'])?\]?\s*(?::|=|:=|=>)\s*\\?[\"']"
        r"((?:[^\s\"'<>\\]|\\(?![\"'])){12,200})\\?[\"']",
        severity="warning", generic=True),
+    # The same, written without quotes, as .env files, shell exports, YAML and compose files do. Only those files
+    # use it (see UNQUOTED_RULE): in program code a bare name after "=" is another variable.
+    _r("secret-generic-assignment", "Hard-coded credential in a settings file",
+       "password passwd secret token api_key apikey api-key",
+       r"(?im)(?:^|[\s;])(?:export\s+)?[A-Za-z0-9_.-]*(?:password|passwd|secret(?:[_.-]?key)?|token|api[_.-]?key)"
+       r"\s*[=:]\s*([^\s\"'`#<>,;]{12,200})(?=\s|$)",
+       severity="warning", generic=True),
 )
+UNQUOTED_RULE = SECRET_RULES[-1]
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)example|placeholder|changeme|change[-_]?me|your[-_]|dummy|sample|redacted|replace|insert|"

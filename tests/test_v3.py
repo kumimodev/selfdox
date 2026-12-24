@@ -1153,3 +1153,29 @@ def test_ai_service_keys_and_environ_settings_are_found(engine, line: str, rule:
 
 def test_reading_a_key_from_the_environment_is_fine(engine) -> None:
     assert not engine.scan_text("agent.py", 'key = os.environ["OPENAI_API_KEY"]\ntoken = config["api_token"]')[0]
+
+
+@pytest.mark.parametrize("path,line", [  # benign unit-test mocks
+    (".env", "API_TOKEN=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),
+    ("deploy.sh", "export API_TOKEN=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),
+    ("config.yaml", "api_token: Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),
+    ("docker-compose.yml", "      - POSTGRES_PASSWORD=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),
+    ("app.properties", "db.password=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),
+])
+def test_unquoted_key_in_a_settings_file_is_found_and_masked(engine, path: str, line: str) -> None:
+    findings, _ = engine.scan_text(path, line)
+    assert rules(findings).get("secret-generic-assignment") == "warning"
+    assert all("Lp2Xc9Rt7" not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("path,line", [
+    ("app.py", "token = Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),  # another variable, in code
+    ("README.md", "API_TOKEN=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3"),  # docs
+    (".env", "API_TOKEN=${API_TOKEN}"),
+    ("configuration.yaml", "password: !secret wifi_password"),
+    (".env", "PASSWORD_RESET_URL=https://example.org/reset"),
+    (".env", "SECRET_KEY=changeme-in-production-please"),
+    ("c.yaml", "tokenizer: bert-base-uncased-v2"),
+])
+def test_unquoted_settings_that_are_not_keys_stay_quiet(engine, path: str, line: str) -> None:
+    assert "secret-generic-assignment" not in rules(engine.scan_text(path, line)[0])

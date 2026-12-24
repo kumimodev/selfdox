@@ -38,7 +38,7 @@ from .profiles import (
     is_telegram_code,
 )
 from .risky_files import check_file_name
-from .secrets import SecretRule, find_secrets, fingerprint, mask, redact, rules_present
+from .secrets import UNQUOTED_RULE, SecretRule, find_secrets, fingerprint, mask, redact, rules_present
 from .signing import public_key_block
 from .ssh_keys import find_keys
 
@@ -225,6 +225,9 @@ _VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendor
 # Settings of secret scanners hold patterns and allow lists, not secrets.
 _SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secrets\.baseline|\.trufflehog[\w.-]*|\.talismanrc|\.gitguardian\.ya?ml)$")
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
+# Files where a value is written without quotes: .env, shell, YAML, compose, properties and the like.
+_SETTINGS_FILE = re.compile(r"(?i)(?:^|/)(?:\.env[\w.-]*|[\w.-]+\.env|[\w.-]+\.(?:ya?ml|properties|toml|ini|conf|cfg|sh|bash|zsh)"
+                            r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv)$")
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
 
 
@@ -819,6 +822,8 @@ class CustomRulesEngine:
         suppressed = 0
         in_tests = matches_any_glob(rel_path, self.test_globs)
         in_docs = _DOCS_FILE.search(rel_path) is not None or _SCANNER_CONFIG.search(rel_path) is not None
+        if UNQUOTED_RULE in rules and not _SETTINGS_FILE.search(rel_path):
+            rules = tuple(r for r in rules if r is not UNQUOTED_RULE)
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:
                 continue
