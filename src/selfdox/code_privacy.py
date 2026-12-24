@@ -156,6 +156,8 @@ CODE_RULES: tuple[CodeRule, ...] = (
 
 # A command-line tool's console output goes to the person running it, not to a log.
 _CLI_PATH = re.compile(r"(?i)(?:^|/)(?:cli|commands?|bin|scripts?|tools?)/")
+# Seed scripts fill a development database with made-up accounts and say which ones they made.
+_SEED_PATH = re.compile(r"(?i)(?:^|/)(?:seeds?|seeders?)/|(?:^|/)seed(?:er|s|_data|-data)?\.\w+$")
 _TEMPLATE = re.compile(r"(?i)\.(?:example|sample|template|dist|tpl)$|\.(?:example|sample)\.\w+$")
 _TEST_PATH = re.compile(r"(?i)(?:^|/)(?:tests?|spec|__tests__|examples?|docs?|fixtures?)/|[._-](?:test|spec)\.\w+$|(?:^|/)test_[^/]*$")
 
@@ -179,7 +181,7 @@ def scan(path: str, lines: list[str], text: str) -> list[tuple[CodeRule, int, in
     if not rules:
         return []
     # Tests, and templates people copy and edit (.env.example), describe code rather than run it.
-    local = bool(_TEST_PATH.search(path) or _TEMPLATE.search(path))
+    local = bool(_TEST_PATH.search(path) or _TEMPLATE.search(path) or _SEED_PATH.search(path))
     found: list[tuple[CodeRule, int, int, str]] = []
     taken: set[tuple[str, int]] = set()
     for number, line in enumerate(lines, start=1):
@@ -191,8 +193,9 @@ def scan(path: str, lines: list[str], text: str) -> list[tuple[CodeRule, int, in
             m = rule.pattern.search(line)
             if m and rule.personal_args:
                 name = personal_variable(m.group("args"))
-                if not name:
-                    continue
+                if not name or re.search(rf"\b{re.escape(name)}\s*\.\s*(?:length|size|count)\b|\blen\(\s*[\w.]*\b{re.escape(name)}\s*\)",
+                                         m.group("args"), re.I):
+                    continue  # token.length: how long it is, not the token
                 quiet = local or (_CLI_PATH.search(path) and "console" in m.group(0))
                 if _IP_NAME.search(name):
                     found.append((_IP_NOTE, number, m.start() + 1, name))

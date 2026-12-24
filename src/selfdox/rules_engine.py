@@ -214,11 +214,11 @@ _SAMPLE_RULES = _NETWORK_RULES | {"homelab-local-path", "homelab-windows-user-pa
 # Third-party licence lists name other people, not the owner.
 _THIRD_PARTY_FILE = re.compile(r"(?i)(?:^|/)(?:NOTICES?(?:\.\w+)?|THIRD[-_ ]?PARTY[^/]*|third_party/|vendor/|node_modules/"
                                r"|ACKNOWLEDG[^/]*|CREDITS(?:\.\w+)?)$|(?:^|/)(?:third_party|vendor|node_modules)/"
-                               r"|./(?:LICEN[CS]E|COPYING)[^/]*$")
+                               r"|./(?:LICEN[CS]E|COPYING)[^/]*$|\.LICEN[CS]E\.txt$")
 # Code and themes copied in from other people: Hugo and Jekyll themes, vendored libraries.
 _RELEASE_KEY = re.compile(r"(?i)\b(?:release|signing|repository|repo|archive|packag\w*|automatic|apt|rpm|deb|builds?)\b")
 _VENDORED = re.compile(r"(?i)(?:^|/)(?:themes/[^/]+/|exampleSite/|vendor/|vendors/|third[-_]?party/|bower_components/|\.obsidian/plugins/"
-                       r"|node_modules/|site-packages/|\.?venv/|Pods/|Carthage/)")
+                       r"|node_modules/|site-packages/|\.?venv/|Pods/|Carthage/|custom_components/hacs/|\.stubs/)")
 # Settings of secret scanners hold patterns and allow lists, not secrets.
 _SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secrets\.baseline|\.trufflehog[\w.-]*|\.talismanrc|\.gitguardian\.ya?ml)$")
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
@@ -238,6 +238,8 @@ def _in_docker_range(ip_str: str) -> bool:
         return False
 
 
+_URL_BASE = re.compile(r"(?:\bnew\s+URL\([^\n]*?,\s*|(?:origin|location|host)\S*\s*(?:\|\||\?\?)\s*)[\"'`]https?://$")
+_MINIFIED = re.compile(r"(?i)\.(?:min|bundle)\.js$")
 _MOUNT_LINE = re.compile(r"(?i)(?:^|\s)(?:-v|--volume)[\s=]|\bVolume=|^\s*#?\s*-\s+[\"']?(?:\.{0,2}/|~|\$\{?\w+|[\w.-]+:/)|\bbind\b|--mount")
 
 
@@ -308,7 +310,8 @@ def _is_version_number(line: str, start: int, end: int) -> bool:
     """"pkg==10.3.3.141" or conda's "libcufft=10.7.2.124=h4fbf590_0": a version that looks like an address."""
     before, after = line[:start], line[end:]
     return before.endswith(("==", "~=", ">=", "<=", "!=")) or after.startswith("=") or (
-        before.endswith(("v", "V")) and (len(before) == 1 or not before[-2].isalnum()))
+        before.endswith(("v", "V")) and (len(before) == 1 or not before[-2].isalnum())) or (
+        before.endswith("(") and after.startswith(")") and "requirement already satisfied" in line.lower())
 
 
 def _quiet_ula(ip_str: str) -> bool:
@@ -381,6 +384,8 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
                 service_dirs = {m.group(1).lower() for line in lines for m in _SERVICE_DIR.finditer(line)}
             if len(user) >= 3 and (any(user in part for part in folders) or user in service_dirs):
                 why = "named after the project"  # /home/hubot in docker-hubot/, /home/derp in cmd/derper/, /etc/<app>
+        elif f.rule_id == "homelab-local-domain" and program and _URL_BASE.search(line[:max(f.column - 1, 0)]):
+            why = "placeholder base address"  # new URL(path, "http://bridge.local"): only there to parse a path
         elif f.rule_id == "homelab-local-domain" and "reply" in line.lower() and re.search(
                 r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
             why = "no-reply address"
@@ -718,6 +723,10 @@ class CustomRulesEngine:
 
         if findings and rel_path.endswith(".rs") and "#[cfg(test)]" in text:
             _soften_inline_tests(findings, lines)
+        if findings and _MINIFIED.search(rel_path):
+            for f in findings:  # a minified library's own settings (output_token: "NextToken"), not your key
+                if f.rule_id == "secret-generic-assignment" and f.severity != "info" and not f.metadata.get("own"):
+                    f.severity, f.metadata["softened"] = "info", "inside a minified library"
         if findings and _VENDORED.search(rel_path):
             for f in findings:  # someone else's theme or library: its author's folders and addresses, not yours
                 if (f.checker != "secrets" or f.rule_id == "secret-generic-assignment") and not f.rule_id.startswith(
@@ -786,7 +795,7 @@ class CustomRulesEngine:
                 continue
             for hit in find_secrets(line, rules):
                 if hit.rule.rule_id == "secret-private-key" and not _KEY_BODY_RE.search(
-                    "\n".join([line[hit.end:], *lines[line_num : line_num + 6]])
+                    "\n".join([line[hit.end:], *lines[line_num : line_num + 6]]).replace("\\n", "\n").split("-----END", 1)[0]
                 ):
                     continue  # a bare header is a placeholder or a parser, not a key
                 if self._is_line_suppressed(line, hit.rule.rule_id):

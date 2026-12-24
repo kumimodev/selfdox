@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import re
 import time
@@ -97,6 +98,35 @@ def _soften_project_defaults(findings: list[Finding]) -> None:
                 not f.metadata.get("own")):
             f.severity = "info"
             f.metadata["softened"] = "the project's own default"
+
+
+_SUBNET_VALUE = re.compile(r"(?i)\bsubnet\b[\"']?\s*[:=]?\s*[\"']?(\d{1,3}(?:\.\d{1,3}){3}/\d{1,2})")
+
+
+def _soften_container_subnets(findings: list[Finding]) -> None:
+    """A Docker network the project's compose file creates lives inside one machine: its addresses, in the docs too,
+    say nothing about your home network. Only the 172.16.0.0/12 range Docker uses, so a macvlan on the LAN still warns."""
+    nets = set()
+    for f in findings:
+        if f.metadata.get("softened") == "container network" and (m := _SUBNET_VALUE.search(f.snippet)):
+            try:
+                net = ipaddress.ip_network(m.group(1), strict=False)
+            except ValueError:
+                continue
+            if net.prefixlen >= 16 and net.subnet_of(ipaddress.ip_network("172.16.0.0/12")):
+                nets.add(net)
+    if not nets:
+        return
+    for f in findings:
+        if f.severity == "info" or f.rule_id != "homelab-lan-ip" or f.metadata.get("own"):
+            continue
+        try:
+            ip = ipaddress.ip_address(str(f.metadata.get("matched", "")))
+        except ValueError:
+            continue
+        if any(ip in net for net in nets):
+            f.severity = "info"
+            f.metadata["softened"] = "the project's container network"
 
 
 def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> list[Finding]:
@@ -527,6 +557,7 @@ class Scanner:
         all_findings = _soften_lists_and_placeholders(_merge_same_spot(
             _soften_example_secrets(_merge_duplicate_secrets(_soften_unconfirmed_guesses(all_findings)), self.engine.test_globs)))
         _soften_project_defaults(all_findings)
+        _soften_container_subnets(all_findings)
 
         # Deterministic sort for reproducible reports & incremental/full parity
         all_findings.sort(

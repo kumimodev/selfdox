@@ -1025,3 +1025,84 @@ def test_long_secret_is_masked_in_every_report(temp_git_repo: TempGitRepo, tmp_p
     out += capsys.readouterr().out
     for text in (out, html.read_text(encoding="utf-8"), sarif.read_text(encoding="utf-8")):
         assert value[4:20] not in text
+
+
+# --- fresh set G: what stopped being a false alarm, and what stays ---------------------------
+
+def _loud(findings: list[Finding]) -> dict[str, str]:
+    return {f.rule_id: f.severity for f in findings if f.severity != "info"}
+
+
+def test_placeholder_key_in_a_json_example_is_not_a_key(engine) -> None:
+    sample = ('{\n  "private_key": "-----BEGIN PRIVATE KEY-----\\nYOUR_PRIVATE_KEY_PEM_CONTENT_HERE\\n-----END PRIVATE KEY-----\\n",\n'
+              '  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/abcdefghijklmnopqrstuvwxyz0123456789"\n}')
+    assert "secret-private-key" not in rules(engine.scan_text("account.example.json", sample)[0])
+    real = '{"private_key": "-----BEGIN PRIVATE KEY-----\\n' + BODY + BODY + '\\n-----END PRIVATE KEY-----\\n"}'  # benign mock
+    assert rules(engine.scan_text("account.json", real)[0]).get("secret-private-key") == "error"
+
+
+def test_example_tailnet_name_is_a_placeholder(engine) -> None:
+    assert "homelab-tailnet-domain" not in _loud(engine.scan_text("s.json", '"host": "server.example-tailnet.ts.net"')[0])
+    assert "homelab-tailnet-domain" not in _loud(engine.scan_text("s.json", '"host": "nas.my-tailnet.ts.net"')[0])
+    assert _loud(engine.scan_text("s.json", '"host": "nas.tail1a2b3c.ts.net"')[0]).get("homelab-tailnet-domain") == "error"
+
+
+@pytest.mark.parametrize("line", [
+    'Requirement already satisfied: nvidia-curand-cu12==10.3.9.90.* in /usr/lib (from torch>=2.9.1->neuralforecast) (10.3.9.90)',
+    "export DOCKER_HOST=tcp://192.168.59.103:2376",
+    "nameserver 10.255.255.254",
+])
+def test_addresses_everyone_has_are_quiet(engine, line: str) -> None:
+    assert "homelab-lan-ip" not in _loud(engine.scan_text("notes.sh", line)[0])
+
+
+def test_url_base_in_code_is_not_a_machine(engine) -> None:
+    code = 'const url = new URL(request.url || "/", "http://bridge.local");\nconst o = location?.origin || "https://app.local";'
+    assert "homelab-local-domain" not in _loud(engine.scan_text("bridge.mjs", code)[0])
+    assert "homelab-local-domain" in _loud(engine.scan_text("bridge.mjs", 'fetch("http://thunderbox.local/api")')[0])
+
+
+def test_library_settings_in_minified_code_are_not_keys(engine) -> None:
+    line = 'ListStreams:{input_token:"NextToken",output_token:"Stre4mN4meZq8Lp2Xc",result_key:"StreamNames"}'
+    assert "secret-generic-assignment" in _loud(engine.scan_text("app.js", line)[0])
+    assert "secret-generic-assignment" not in _loud(engine.scan_text("assets/js/dist/aws-sdk-2.903.0.min.js", line)[0])
+
+
+def test_copied_in_components_and_bundle_licences_name_other_people(engine) -> None:
+    line = " *  Copyright (c) 2022 Pat Quill <pat.quill.dev@gmail.com>"
+    assert "personal-email" in _loud(engine.scan_text("README.md", line)[0])
+    for path in ("custom_components/hacs/hacs_frontend/frontend_latest/2831.38ab.js.LICENSE.txt",
+                 ".stubs/custom_components/garmin/sensor.py"):
+        assert "personal-email" not in _loud(engine.scan_text(path, line)[0]), path
+
+
+def test_escaped_translation_is_not_a_password(engine) -> None:
+    assert not engine.scan_text("translations/es.json", '"password": "Contrase\\u00f1a",')[0]
+
+
+def test_seed_scripts_and_lengths_are_not_log_leaks(engine) -> None:
+    seed = "console.log(`Created User: ${user.name} (${user.email})`);"
+    assert "code-logs-personal-data" in _loud(engine.scan_text("server/app.js", seed)[0])
+    assert "code-logs-personal-data" not in _loud(engine.scan_text("server/prisma/seed.js", seed)[0])
+    assert "code-logs-personal-data" not in _loud(engine.scan_text("probe.mjs", "console.log('token len', bundle.accessToken.length)")[0])
+
+
+def test_own_entry_under_a_copied_example_heading_still_warns(engine) -> None:
+    text = "# Example configuration.yaml entry\n#sensor:\n#  - platform: snmp\n#    host: 192.168.34.30\n"
+    assert _loud(engine.scan_text("configuration.yaml", text)[0]).get("homelab-lan-ip") == "warning"
+
+
+def test_project_container_network_is_quiet_in_its_docs_but_a_lan_is_not(config) -> None:
+    from selfdox.scanner import _soften_container_subnets
+    engine = CustomRulesEngine(config)
+    compose = ("networks:\n  home:\n    driver: bridge\n    ipam:\n      config:\n        - subnet: 172.30.0.0/24\n"
+               "services:\n  dns:\n    networks:\n      home:\n        ipv4_address: 172.30.0.53\n")
+    docs = "DNS runs at 172.30.0.53. The NAS is 192.168.34.20; another net 172.31.0.9."
+    found = engine.scan_text("docker-compose.yml", compose)[0] + engine.scan_text("README.md", docs)[0]
+    _soften_container_subnets(found)
+    loud = {f.metadata.get("matched") for f in found if f.severity != "info"}
+    assert "172.30.0.53" not in loud and {"192.168.34.20", "172.31.0.9"} <= loud
+    lan = ("networks:\n  lan:\n    driver: macvlan\n    ipam:\n      config:\n        - subnet: 192.168.34.0/24\n")
+    found = engine.scan_text("docker-compose.yml", lan)[0] + engine.scan_text("README.md", "pihole at 192.168.34.53")[0]
+    _soften_container_subnets(found)
+    assert "192.168.34.53" in {f.metadata.get("matched") for f in found if f.severity != "info"}

@@ -1,10 +1,10 @@
 # How accurate is it?
 
-Last measured: 23 Dec 2026, on selfdox 3.2.0.
+Last measured: 24 Dec 2026, on selfdox 3.2.1 with the fixes since.
 
-**96% of the warnings selfdox gives are real**, measured on 6,257 warnings and blocks from 349 repositories, each
-checked by hand. On projects it had never seen, the first count was 91%, 77%, 97% and 96% in four fresh sets, before
-fixing what they showed. The planted-leak test finds all 29 of its leaks.
+**96% of the warnings selfdox gives are real**, measured on 6,745 warnings and blocks from 409 repositories, each
+checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96% and 78% in five fresh sets,
+before fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 ## What counts
 
@@ -28,7 +28,8 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
 | Small public projects, set D (with history) | 49 | 384 | 77% | **85%** |
 | Small public projects, set E (with history) | 56 | 1,465 | 97% | **99%** |
 | Small public projects, set F (with history) | 60 | 2,379 | 96% | **97%** |
-| **All** | **349** | **6,257** | | **96%** |
+| Small public projects, set G (with history) | 60 | 488 | 78% | **94%** |
+| **All** | **409** | **6,745** | | **96%** |
 
 - The fixes were made by looking at these sets, so the "now" column flatters.
 - The fair test is the first count on a fresh set, before any change was made from it.
@@ -43,6 +44,15 @@ fixing what they showed. The planted-leak test finds all 29 of its leaks.
   - Set F: 96.3% real: Raspberry Pi, NixOS, Ansible, WireGuard, k3s and Discord bot projects. All 36 blocks are real.
     Its fixes: hand-typed IPv6 prefixes (`fd42:1234:5678::`) and the networks two popular WireGuard installers give
     everyone.
+  - Set G: 78.4% real: personal websites, Home Assistant configs, Docker homelabs, notebooks and dotfiles. One
+    smart-home product made 93 of its 127 false alarms: its guides list the Docker network it sets up for every
+    user. Without it, the first count was 93%. Its fixes: addresses in a Docker network the project's own compose
+    file creates (not a `macvlan` on your LAN), a placeholder key in a JSON example, `example-tailnet.ts.net`, pip's
+    "Requirement already satisfied" lines, boot2docker's and WSL's fixed addresses, `new URL(path, "http://<name>.local")`,
+    settings inside minified libraries, Home Assistant add-ons copied in by HACS, translated words written with JSON
+    escapes (`Contrase\u00f1a`), seed scripts that print the test accounts they create, and logs of a token's length.
+    All 4 blocks left are real. It also found a masking bug, fixed in the same round: a key longer than about 110
+    characters could be printed in full when its report line was cut.
 - Most of what is still wrong is addresses built into apps (a VPN app's own internal addresses), fake data in demo
   pages, and docs that suggest a network for everyone. selfdox cannot tell these from a person's own settings without
   missing real leaks, so they stay warnings.
@@ -58,6 +68,9 @@ Every finding that changed level was checked by hand. Four of the first fixes we
 - `PATH=a:b:c` lists, which look like container mounts.
 - Lines that say "by default".
 - Files named `example.*`, which often hold the author's real values.
+
+Set G caught one more, undone before release: a commented-out block under an `# Example` heading. Home Assistant
+users keep the heading from the docs and write their own addresses below it.
 
 Set E caught four more, also undone: an address written in a diagram's labels, a home folder in a `bench/` script,
 an IPv6 prefix that code defines (often your own), and names under your own domain such as `nas.local.<domain>`.

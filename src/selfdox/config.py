@@ -244,6 +244,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "192.168.56.0/24",  # VirtualBox host-only network (Vagrant)
             "192.168.65.0/24",  # Docker Desktop
             "192.168.99.0/24",  # Docker Toolbox / docker-machine
+            "192.168.59.103/32",  # boot2docker's VM, the same for everyone
+            "10.255.255.254/32",  # the DNS address WSL 2 gives every Linux install
             "192.168.122.0/24",  # libvirt
         ],
         # Findings in test files are capped at this severity (null = no cap).
@@ -255,7 +257,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 "severity": "error",
                 "requires": ".ts.net",
                 "pattern": (
-                    r"(?i)\b(?!(?:[a-z0-9-]+\.)?(?:example|your-?[a-z-]*|my-?[a-z-]*|tailnet[a-z-]*|tailxxx[a-z0-9]*|"
+                    r"(?i)\b(?!(?:[a-z0-9-]+\.)?(?:example[a-z-]*|your-?[a-z-]*|my-?[a-z-]*|[a-z-]*tailnet[a-z-]*|tailxxx[a-z0-9]*|"
                     r"tail0{4,}|tail0*12345?6?7?8?|tail(?:abcd|dead|beef|cafe|f00)[0-9a-f]*|tails?-scales?|acme-[a-z]+|foo-bar|"
                     r"yak-bebop|pango-lin)\.ts\.net)"
                     r"(?:[a-z0-9-]+\.)?(?:tail[0-9a-f]{4,8}|(?![a-z]+-names?\.ts\.net|user-|[a-z-]*x{3})[a-z]{3,}-[a-z]{3,})\.ts\.net\b"

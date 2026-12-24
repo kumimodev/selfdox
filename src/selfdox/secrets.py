@@ -119,6 +119,9 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         value = value[len("AGE-SECRET-KEY-1"):]  # the fixed prefix itself contains the word SECRET
     if _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
         return False
+    if "\\u" in value and re.search(r"\\u[0-9a-fA-F]{4}", value):
+        # A JSON escape (Contrase\u00f1a) puts digits into a plain word: judge the word itself.
+        value = re.sub(r"\\u[0-9a-fA-F]{4}", "u", value)
     if rule.rule_id == "secret-wifi-password" and re.search(r"[$%{<]|^[0-9a-f]{64}$", value):
         return False  # a variable, a template, or the hashed form wpa_passphrase writes
     if not rule.generic:

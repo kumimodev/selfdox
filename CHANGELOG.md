@@ -5,6 +5,12 @@
 ### Security
 - A key or password longer than about 110 characters could be printed unmasked. A report line shows a window of 150 characters around a finding, and the window was cut before masking, so a long value lost its closing quote and the masker no longer saw it. Values are now masked on the whole line before the cut, in the terminal, JSON, HTML and SARIF reports. Found on a fresh set of public repositories, where two long tokens in shell profiles were shown in full. Semgrep findings are masked too: their source lines were shown as they were.
 
+### Fixed
+- Seventh accuracy set: 60 fresh repositories (personal websites, Home Assistant configs, Docker homelabs, notebooks, dotfiles) scored 78.4% real on the first count and 94.3% after these fixes, with all 4 remaining blocks real. Overall: 6,745 hand-checked warnings from 409 repositories, 96% real. No real finding changed level in the benchmark or the planted-leak test.
+  - Addresses in a Docker network the project's own compose file creates are notes everywhere in the repo, the docs included. Only Docker's 172.16.0.0/12 range counts, so a `macvlan` network on your LAN still warns.
+  - Not a block any more: a placeholder private key in a JSON example (`YOUR_PRIVATE_KEY_PEM_CONTENT_HERE`; the check looked past the key's end) and `server.example-tailnet.ts.net`.
+  - Notes or not reported: pip's "Requirement already satisfied … (10.3.9.90)" lines, boot2docker's `192.168.59.103` and WSL's `10.255.255.254`, `new URL(path, "http://<name>.local")` and `origin || "https://<name>.local"` in code, settings inside `.min.js` libraries, Home Assistant add-ons copied in by HACS (`custom_components/hacs/`, `.stubs/`), `*.js.LICENSE.txt` files, translated words written with JSON escapes (`Contrase\u00f1a`), seed scripts that print the accounts they create, and logs of a token's length.
+
 ## 3.2.1
 
 ### Fixed
