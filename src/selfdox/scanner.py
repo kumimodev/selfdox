@@ -624,7 +624,7 @@ class Scanner:
 
     def _is_scannable(self, rel_path: str) -> bool:
         return (self.engine.is_metadata_path(rel_path) or self.engine.is_lock_path(rel_path)
-                or not self.engine.should_exclude(rel_path))
+                or not self.engine.should_exclude(rel_path) or self.engine.keys_only(rel_path))
 
     def _archive_suppressed(self, rel_path: str, snippet: str) -> bool:
         if self.engine.should_exclude(rel_path):

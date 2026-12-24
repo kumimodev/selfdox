@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from . import code_privacy
-from .config import DEFAULT_CONFIG, Config
+from .config import DEFAULT_CONFIG, DEFAULT_EXCLUDE_GLOBS, Config
 from .file_metadata import MAX_METADATA_BYTES, embedded_text, has_metadata_support, scan_metadata
 from .models import Finding, Severity
 from .pii import find_pii, is_mock_line, mask_pii, rules_in
@@ -205,6 +205,27 @@ _YAML_BLOCK_ANYWHERE = re.compile(r"(?im)(?:password|passwd|secret|token|api[_-]
 _YAML_BLOCK_VALUE = re.compile(r"^\s+(\S{12,200})\s*$")
 _K8S_SECRET = re.compile(r"(?m)^kind:\s*[\"']?Secret[\"']?\s*$")
 _K8S_DATA_LINE = re.compile(r"^\s+([\w.-]+):\s+[\"']?([A-Za-z0-9+/]{8,}={0,2})[\"']?\s*$")
+
+
+_BUILD_OUTPUT = re.compile(r"(?:^|/)(?:dist|build|target)/")
+_GENERIC_IDS = frozenset(r.rule_id for r in SECRET_RULES if r.generic)
+_LARGE_TEXT_BYTES = 64 * 1_048_576
+_WINDOW, _OVERLAP = 65_536, 1_024
+
+
+def _windowed_secrets(text: str, rules: tuple[SecretRule, ...]):
+    """find_secrets over a huge text in overlapping windows, so the cost stays linear; positions are absolute."""
+    seen: set[int] = set()
+    for base in range(0, max(len(text), 1), _WINDOW - _OVERLAP):
+        chunk = text[base:base + _WINDOW]
+        for hit in find_secrets(chunk, rules):
+            start = base + hit.start
+            if start in seen or (hit.end == len(chunk) and base + _WINDOW < len(text)):
+                continue  # seen in the previous window, or cut by this window's edge: the next window has it whole
+            seen.add(start)
+            yield type(hit)(hit.rule, hit.value, start, base + hit.end)
+        if base + _WINDOW >= len(text):
+            break
 
 
 _GENERIC_RULE = next(r for r in SECRET_RULES if r.rule_id == "secret-generic-assignment")
@@ -521,6 +542,7 @@ class CustomRulesEngine:
         self.ignore_marker = config.ignore_marker
         self.exclude_globs = config.exclude_globs
         self.max_file_size = config.max_file_size
+        self._own_excludes = [g for g in self.exclude_globs if g not in DEFAULT_EXCLUDE_GLOBS]
 
         # Compile brand separation config
         bs = config.brand_separation
@@ -607,6 +629,16 @@ class CustomRulesEngine:
 
     def should_exclude(self, rel_path: str) -> bool:
         return matches_any_glob(rel_path, self.exclude_globs)
+
+    def keys_only(self, rel_path: str) -> bool:
+        """Committed build output (dist/, build/, target/) is skipped by default, but a key baked into a bundle there is
+        published like any other: such files get the real-key-format check only. A folder you excluded yourself stays out."""
+        return (_BUILD_OUTPUT.search(rel_path) is not None and self.should_exclude(rel_path)
+                and not matches_any_glob(rel_path, self._own_excludes))
+
+    @staticmethod
+    def is_real_key(f: Finding) -> bool:
+        return f.checker == "secrets" and f.rule_id not in _GENERIC_IDS
 
     def _is_line_suppressed(self, line: str, rule_id: str) -> bool:
         if not self.ignore_marker or not _has_marker(self.ignore_marker, line):
@@ -874,9 +906,10 @@ class CustomRulesEngine:
             rules = tuple(r for r in rules if r is not UNQUOTED_RULE)
         yaml = rel_path.lower().endswith((".yml", ".yaml"))
         for line_num, line in enumerate(lines, start=1):
-            if len(line) > 1_000_000:
-                continue
-            hits = list(find_secrets(line, rules))
+            if len(line) > 1_000_000:  # one huge minified line: read it in windows, real key formats only
+                hits = list(_windowed_secrets(line, tuple(r for r in rules if not r.generic)))
+            else:
+                hits = list(find_secrets(line, rules))
             masked_here: set[str] = set()  # values that only count with the line above: mask them by hand
             if yaml and line_num > 1 and (block := _YAML_BLOCK_KEY.match(lines[line_num - 2])) and (
                     value := _YAML_BLOCK_VALUE.match(line)) and len(line) - len(line.lstrip()) > len(block.group(1)):
@@ -921,6 +954,29 @@ class CustomRulesEngine:
                     )
                 )
         return findings, suppressed
+
+    def _scan_large_text(self, rel_path: str, text: str) -> list[Finding]:
+        if not self.secrets_enabled:
+            return []
+        rules = tuple(r for r in rules_present(text) if not r.generic)
+        newlines = [i for i, c in enumerate(text) if c == "\n"] if "\n" in text else []
+        findings = []
+        for hit in _windowed_secrets(text, rules):
+            if hit.rule.rule_id == "secret-private-key":
+                continue  # needs the lines after it to tell a key from a header; a dump of keys is flagged by name
+            line_num = bisect.bisect_left(newlines, hit.start) + 1
+            line_start = newlines[line_num - 2] + 1 if line_num > 1 else 0
+            line_end = newlines[line_num - 1] if line_num - 1 < len(newlines) else len(text)
+            line = text[max(line_start, hit.start - 2000):min(line_end, hit.end + 2000)]
+            column = hit.start - max(line_start, hit.start - 2000)
+            if self._is_line_suppressed(line, hit.rule.rule_id):
+                continue
+            findings.append(Finding(
+                checker="secrets", rule_id=hit.rule.rule_id, severity=hit.rule.severity, file_path=rel_path,
+                line_number=line_num, column=column + 1, message=f"{hit.rule.name}: {mask(hit.value)}",
+                snippet=redact(excerpt(line, column)), metadata={"fingerprint": fingerprint(hit.value), "large_file": True},
+            ))
+        return findings
 
     def _decoded_secret_values(self, rel_path: str, lines: list[str], findings: list[Finding],
                                in_tests: bool) -> list[Finding]:
@@ -1021,6 +1077,8 @@ class CustomRulesEngine:
             if self.is_lock_path(rel_path):
                 return self.scan_lock_file(rel_path, abs_path.read_bytes()[:MAX_METADATA_BYTES]), 0, False
             if self.should_exclude(rel_path):
+                if self.keys_only(rel_path) and size <= _LARGE_TEXT_BYTES:
+                    return self.scan_bytes(rel_path, abs_path.read_bytes())
                 return [], 0, True
             if is_archive_path(rel_path) and size <= (_LARGE_ARCHIVE_BYTES if scan_archives else _DEFAULT_ARCHIVE_BYTES):
                 return self._scan_archive(abs_path.read_bytes(), rel_path)
@@ -1046,6 +1104,9 @@ class CustomRulesEngine:
         if self.is_lock_path(rel_path):
             return self.scan_lock_file(rel_path, raw), 0, False
         if self.should_exclude(rel_path):
+            if self.keys_only(rel_path) and not is_likely_binary(raw[:8192]):
+                found = self._scan_large_text(rel_path, raw[:_LARGE_TEXT_BYTES].decode("utf-8", errors="ignore"))
+                return found, 0, not found
             return [], 0, True
         by_name = check_file_name(rel_path) if self.risky_files_enabled else None
         if by_name and matches_any_glob(rel_path, self.test_globs):
@@ -1055,7 +1116,10 @@ class CustomRulesEngine:
             inside, suppressed, _ = self._scan_archive(raw, rel_path)
             return named + inside, suppressed, not (named or inside)
         if len(raw) > self.max_file_size:
-            found = named + (self._scan_binary(rel_path, raw) if is_likely_binary(raw) else [])
+            if is_likely_binary(raw):
+                found = named + self._scan_binary(rel_path, raw)
+            else:  # a big text file (a bundle, a dump, a log): real key formats only, read in windows
+                found = named + self._scan_large_text(rel_path, raw[:_LARGE_TEXT_BYTES].decode("utf-8", errors="ignore"))
             return found, 0, not found
         if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):  # PowerShell and Notepad love UTF-16
             text = raw.decode("utf-16", errors="ignore")

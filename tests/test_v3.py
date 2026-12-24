@@ -1510,3 +1510,83 @@ def test_yaml_block_values_are_found_and_masked(engine) -> None:
 def test_a_downloaded_helm_chart_is_someone_elses_code(engine) -> None:
     findings = engine.scan_text("helm/charts/redis-25.0.0.tgz!/redis/Chart.yaml", "- email: chartauthor@gmail.com\n")[0]
     assert findings and all(f.severity == "info" for f in findings)
+
+
+# Round 6 (24 Dec): huge lines and files, and awkward repositories. Benign unit-test mocks.
+_OPENAI_MOCK = "sk-proj-" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq1Bc6Hd3M"
+
+
+def test_a_key_in_a_huge_minified_line_is_found(engine) -> None:
+    import time
+    line = 'var c={key:"' + _OPENAI_MOCK + '"};' + "x=1;" * 400_000 + 'var d={key:"' + _OPENAI_MOCK[:-1] + 'Q"};'
+    start = time.perf_counter()
+    findings = engine.scan_text("static/app.min.js", line)[0]
+    assert time.perf_counter() - start < 10
+    keys = [f for f in findings if f.rule_id == "secret-openai-key"]
+    assert len(keys) == 2 and all("Lp2Xc9" not in f.snippet for f in keys)
+
+
+def test_a_key_in_a_file_over_the_size_limit_is_found(engine) -> None:
+    raw = ("x=1;" * 1_500_000 + "\n" + f'const key = "{_OPENAI_MOCK}";\n').encode()  # 6 MB, over the 5 MB limit
+    findings = engine.scan_bytes("static/big.bundle.js", raw)[0]
+    (key,) = [f for f in findings if f.rule_id == "secret-openai-key"]
+    assert key.line_number == 2 and "Lp2Xc9" not in key.snippet
+
+
+def test_a_key_in_a_deleted_minified_bundle_is_found_in_history(config, temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / "app.min.js").write_text('var c={key:"' + _OPENAI_MOCK + '"};' + "x=1;" * 10_000 + "\n")
+    temp_git_repo.stage("app.min.js")
+    temp_git_repo.git("commit", "-qm", "bundle")
+    temp_git_repo.git("rm", "-q", "app.min.js")
+    temp_git_repo.git("commit", "-qm", "remove")
+    found, _ = scan_history(temp_git_repo.root, CustomRulesEngine(config))
+    assert any(f.rule_id == "secret-openai-key" and "Lp2Xc9" not in f.snippet for f in found)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file names and links")
+def test_awkward_repositories_do_not_break_an_audit(tmp_path: Path) -> None:
+    def git(repo: Path, *args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), "-c", "user.email=a@b.c", "-c", "user.name=t", *args],
+                       check=True, capture_output=True)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    git(empty, "init", "-q")
+    odd = tmp_path / "odd"
+    odd.mkdir()
+    git(odd, "init", "-q")
+    (odd / "new\nline.txt").write_text("x\n")
+    (odd / "spa ce 文件 😀.md").write_text("api_token = \"Zq8x7Lp2Xc9Rt7Yw1Bc6\"\n")
+    (odd / "loop1").symlink_to("loop2")
+    (odd / "loop2").symlink_to("loop1")
+    (odd / "home").symlink_to("/home/marjorie/notes")
+    (odd / "latin.py").write_bytes(b"caf\xe9 = 1\n")
+    git(odd, "add", "-A")
+    (odd / "msg").write_bytes(b"r\xe9sum\xe9 \xff\n")
+    git(odd, "-c", "i18n.commitEncoding=latin1", "commit", "-q", "-F", "msg")
+    for repo in (empty, odd):
+        result = subprocess.run([sys.executable, "-m", "selfdox", "audit", str(repo), "--json"],
+                                capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(Path("src").resolve())})
+        assert result.returncode in (0, 1), result.stderr
+        assert "Traceback" not in result.stderr
+    found = json.loads(result.stdout)["repositories"][0]["scan"]["findings"]
+    assert "homelab-local-path" in {f["rule_id"] for f in found}
+    assert any("😀" in f["file_path"] for f in found)  # reported by selfdox or, when installed, gitleaks
+
+
+def test_build_output_is_checked_for_real_keys_only(config, temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / "dist").mkdir()
+    (temp_git_repo.root / "dist" / "app.js").write_text(
+        'const a={apiKey:"' + _OPENAI_MOCK + '"};const p="/home/marjorie/x";var password="Zq8x7Lp2Xc9Rt7Yw";\n')
+    temp_git_repo.stage("dist/app.js")
+    found = Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff").findings
+    assert {f.rule_id for f in found if f.file_path == "dist/app.js"} == {"secret-openai-key"}
+
+
+def test_a_folder_you_excluded_yourself_stays_out(temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / ".selfdox.yaml").write_text("general:\n  exclude_globs: ['dist/**', 'secret-stuff/**']\n")
+    (temp_git_repo.root / "secret-stuff").mkdir()
+    (temp_git_repo.root / "secret-stuff" / "build").mkdir()
+    (temp_git_repo.root / "secret-stuff" / "build" / "a.js").write_text('k="' + _OPENAI_MOCK + '"\n')
+    temp_git_repo.stage("secret-stuff/build/a.js")
+    engine = CustomRulesEngine(load_config(temp_git_repo.root / ".selfdox.yaml"))
+    assert engine.keys_only("dist/app.js") and not engine.keys_only("secret-stuff/build/a.js")

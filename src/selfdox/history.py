@@ -16,7 +16,8 @@ from pathlib import Path
 from .file_metadata import MAX_METADATA_BYTES
 from .models import Finding
 from .risky_files import check_file_name
-from .rules_engine import CustomRulesEngine, is_archive_path
+from .rules_engine import CustomRulesEngine, _windowed_secrets, is_archive_path
+from .secrets import rules_present
 
 _HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)")
 _COMMIT_MARK = "\x1ecommit "
@@ -71,6 +72,11 @@ def iter_added_lines(
             elif in_hunk and line.startswith("+"):
                 if len(line) <= 20_000:
                     added.append((line_no, line[1:]))
+                else:  # a minified bundle: keep the stretches around real key formats, the rest is code
+                    body = line[1:]
+                    rules = tuple(r for r in rules_present(body) if not r.generic)
+                    for hit in _windowed_secrets(body, rules):
+                        added.append((line_no, body[max(hit.start - 300, 0):hit.end + 300]))
                 line_no += 1
         if added:
             yield sha, path, added
@@ -107,10 +113,12 @@ def scan_history(
     def wanted() -> Iterator[tuple[str, str, list[tuple[int, str]]]]:
         for sha, path, added in iter_added_lines(repo_root, revs or ["--all"], max_commits):
             commits.add(sha)
-            if path and not engine.should_exclude(path):
+            if path and (not engine.should_exclude(path) or engine.keys_only(path)):
                 yield sha, path, added
 
     for sha, path, added, findings in _scan_changes(engine, wanted(), workers):
+        if engine.keys_only(path):
+            findings = [f for f in findings if engine.is_real_key(f)]  # build output: real key formats only
         for f in findings:
             key = finding_key(f)
             if key in known:
