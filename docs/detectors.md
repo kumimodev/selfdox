@@ -80,6 +80,8 @@ ID numbers are only reported when their check digit is valid.
 | `personal-iban` | warns | Bank account (IBAN) |
 | `personal-card-number` | warns | Payment card number |
 | `personal-phone` | warns | Phone number |
+| `personal-birth-date` | warns | Date of birth |
+| `personal-address-singapore` | warns | Home address (Singapore HDB flat) |
 | `personal-email` | warns | Personal email address |
 | `personal-wifi-name` | warns | Wi-Fi network name (findable on public maps) |
 | `personal-mac-address` | warns | Hardware (MAC) address |
@@ -120,6 +122,9 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-groq-key` | blocks | Groq API key |
 | `secret-xai-key` | blocks | xAI API key |
 | `secret-replicate-token` | blocks | Replicate token |
+| `secret-aws-secret-key` | blocks | AWS secret access key |
+| `secret-private-key-encoded` | blocks | Private key (base64-encoded) |
+| `secret-npm-token` | blocks | npm token in .npmrc |
 | `secret-langsmith-key` | blocks | LangSmith API key |
 | `secret-pinecone-key` | blocks | Pinecone API key |
 | `secret-tavily-key` | blocks | Tavily API key |
@@ -159,7 +164,8 @@ Recognised by name.
 | `risky-ide-user-data` | warns | Your editor's personal workspace: recent files, run settings and sometimes passwords |
 | `risky-ssh-hosts` | warns | SSH host list: names the servers you connect to |
 | `risky-backup-copy` | warns | Backup copy: may still hold details you removed from the real file |
-| `risky-personal-export` | warns | Exported mail, contacts or calendar |
+| `risky-personal-export` | warns | Your own data export: chats, contacts or your location history |
+| `risky-location-track` | warns | GPS track: shows where you went, and runs and rides usually start at home |
 
 ## Code that leaks once it runs
 

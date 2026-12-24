@@ -154,6 +154,20 @@ PII_RULES: tuple[PiiRule, ...] = (
           r"(?i)\bcard|visa|mastercard|amex|\bpan\b|credit"),
     _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])(?:\+|00)[1-9]\d{0,2}[ .()-]{0,2}\d(?:[ .()-]{0,2}\d){6,12}(?!\w)",
           valid_phone, r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcall\b|\bcell\b|\bsms\b|telegram|手機|电话|電話"),
+    # A Singapore mobile number written without +65, next to a word that says it is a phone number.
+    _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])[89]\d{3}[ -]?\d{4}(?![\w.-])",
+          lambda v: len(set(_digits(v))) > 3 and "2345" not in v and "0000" not in v,
+          r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|\bh/?p\b|\bhp\s*(?:no|:)"),
+    _rule("personal-birth-date", "Date of birth", "warning",
+          r"(?i)\b(?:d\.?o\.?b\.?|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?)\s*[:=-]?\s*"
+          r"(?:\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}"
+          r"|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(?:19|20)\d{2}"
+          r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+(?:19|20)\d{2})",
+          lambda v: not re.search(r"(?:01[/.-]01[/.-]|-01-01)(?:19|20)?\d{2}|1970|2000-01-01|01/01/2000", v)),
+    # A home in a public housing block: "Blk <block> <street> #<floor>-<unit>". Shops and offices give a street address.
+    _rule("personal-address-singapore", "Home address (Singapore HDB flat)", "warning",
+          r"(?i)\b(?:blk|block)\s*\d{1,4}[a-z]?\b[^\n#]{3,60}#\d{1,3}-\d{2,5}\b",
+          lambda v: not re.search(r"(?i)\b(?:blk|block)\s*123\b|#00-|#12-34\b|#01-01\b", v)),
     _rule("personal-email", "Personal email address", "warning",
           r"(?i)(?<![\w.+-])[a-z0-9][a-z0-9._+-]{1,63}@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|"
           r"proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.(?:com|me|ch|de|net|ru|cn)(?![\w.-])",
@@ -180,8 +194,20 @@ def rules_in(text: str) -> tuple[PiiRule, ...]:
 _EMAIL_HINT = re.compile(r"(?i)@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.")
 
 
+_WORDY = ("personal-birth-date", "personal-address-singapore", "personal-phone")
+_WORDY_HINT = re.compile(r"(?i)\b(?:d\.?o\.?b|birth|born|blk|block|phone|mobile|tel|whatsapp|cell|sms|telegram|h/?p)\b")
+
+
 def rules_in_without_email(text: str) -> tuple[PiiRule, ...]:
     numbers = _NUMBER_HINT.search(text) is not None
+    if not numbers and _WORDY_HINT.search(text):  # a birth date, a postal code or an 8-digit mobile: words lead
+        wordy = tuple(r for r in PII_RULES if r.rule_id in _WORDY and r.pattern.search(text)
+                      and (r.context is None or r.context.search(text)))
+        return (*wordy, *(r for r in _rules_by_hint(text, numbers) if r not in wordy))
+    return _rules_by_hint(text, numbers)
+
+
+def _rules_by_hint(text: str, numbers: bool) -> tuple[PiiRule, ...]:
     wifi = _WIFI_HINT.search(text) is not None
     if not numbers and not wifi and not _MAC_HINT.search(text):
         return ()

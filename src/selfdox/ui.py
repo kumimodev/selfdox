@@ -34,6 +34,8 @@ FIX_HINTS: tuple[tuple[str, str], ...] = (
     ("personal-iban", "Fine if it is a donation account. Otherwise remove it"),
     ("personal-card", "Remove it and ask your bank for a new card if it was ever pushed"),
     ("personal-phone", "Fine if it is a business number. Otherwise remove it"),
+    ("personal-birth-date", "Remove it: a birth date plus your name is what account recovery and identity checks ask for"),
+    ("personal-address", "Remove it, or keep only the town: a home address is the one thing a stranger should never get"),
     ("identity-email-elsewhere", "Those commits cannot be changed. Use your GitHub noreply address from now on: github.com/settings/emails"),
     ("personal-wifi", "Replace it: network names can be looked up on public Wi-Fi maps to find your street"),
     ("secret-wifi", "Change the Wi-Fi password, then keep it out of the file"),

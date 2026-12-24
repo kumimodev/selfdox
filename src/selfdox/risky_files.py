@@ -23,7 +23,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "risky-credential-file", "error", "Credential file"),
         (r"\.git-credentials|\.docker/config\.json|\.vscode/sftp\.json|sitemanager\.xml|recentservers\.xml|WinSCP\.ini|"
          r"rclone\.conf|\.s3cfg|\.boto|\.my\.cnf|\.aws/credentials|\.azure/accessTokens\.json|"
-         r"gcloud/(?:credentials|access_tokens)\.db|token\.pickle|client_secret[\w.-]*\.json",
+         r"gcloud/(?:credentials|access_tokens)\.db|token\.pickle|client_secret[\w.-]*\.json|\.pypirc",
          "risky-credential-store", "warning", "A tool's saved logins: server addresses with passwords or tokens"),
         (r"secring\.gpg|\.gnupg/private-keys-v1\.d/.+|\.vault[_-]pass(?:word)?(?:\.txt)?|vault[_-]password(?:\.txt)?",
          "risky-credential-file", "error", "Credential file"),
@@ -55,6 +55,11 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
         (r"(?!(?:.*/)?Cargo\.toml\.orig$).+\.(?:bak|orig|swp|swo)|.+\.bak[-_.]?[\w.-]*|.+~", "risky-backup-copy", "warning",
          "Backup copy: may still hold details you removed from the real file"),
         (r".+\.(?:pst|ost|eml|msg|mbox|vcf|ics)", "risky-personal-export", "warning", "Exported mail, contacts or calendar"),
+        (r"takeout-\d[\w.-]*\.(?:zip|tgz|tar\.gz)|WhatsApp Chat with .+\.(?:txt|zip)|(?:google_)?contacts\.csv|"
+         r"(?:.+/)?Location History/.+|Records\.json|Timeline(?:Edits)?\.json|Semantic Location History/.+",
+         "risky-personal-export", "warning", "Your own data export: chats, contacts or your location history"),
+        (r".+\.(?:gpx|tcx|fit)", "risky-location-track", "warning",
+         "GPS track: shows where you went, and runs and rides usually start at home"),
     )
 )
 

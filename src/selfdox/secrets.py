@@ -83,6 +83,15 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-groq-key", "Groq API key", "gsk_", r"\b(gsk_[A-Za-z0-9]{52})\b"),
     _r("secret-xai-key", "xAI API key", "xai-", r"\b(xai-[A-Za-z0-9]{80})\b"),
     _r("secret-replicate-token", "Replicate token", "r8_", r"\b(r8_[A-Za-z0-9]{37})\b"),
+    _r("secret-aws-secret-key", "AWS secret access key", "aws_secret_access_key secret_access_key awssecretaccesskey",
+       r"(?i)(?:aws_?)?secret_?access_?key[\"']?\s*[=:]\s*[\"']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])"),
+    # A private key stored base64-encoded: kubeconfig client-key-data, Kubernetes secrets, CI variables.
+    _r("secret-private-key-encoded", "Private key (base64-encoded)", "ls0tls1crudjtib",
+       r"\b((?:LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t|LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0t|LS0tLS1CRUdJTiBFQyBQUklWQVRFIEtFWS0tLS0t"
+       r"|LS0tLS1CRUdJTiBPUEVOU1NIIFBSSVZBVEUgS0VZLS0t|LS0tLS1CRUdJTiBEU0EgUFJJVkFURSBLRVktLS0t"
+       r"|LS0tLS1CRUdJTiBFTkNSWVBURUQgUFJJVkFURSBLRVktLS0t)[A-Za-z0-9+/]{200,}={0,2})"),
+    _r("secret-npm-token", "npm token in .npmrc", "_authtoken",
+       r"(?i):_authToken\s*=\s*([^\s\"'$]{20,200})", severity="error", generic=True),
     _r("secret-langsmith-key", "LangSmith API key", "lsv2_", r"\b(lsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{8,12})\b"),
     _r("secret-pinecone-key", "Pinecone API key", "pcsk_", r"\b(pcsk_[A-Za-z0-9]{4,10}_[A-Za-z0-9]{40,90})\b"),
     _r("secret-tavily-key", "Tavily API key", "tvly-", r"\b(tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,64})\b"),

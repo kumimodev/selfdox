@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Now found, from a check of what was still missed:
+  - An AWS secret access key written as `aws_secret_access_key = …` (in `~/.aws/credentials` style files, YAML and code). Before, only the access key ID (`AKIA…`) was caught. AWS's own documented example key stays quiet.
+  - A private key stored base64-encoded, as Kubernetes keeps it (`client-key-data:` in a kubeconfig, `tls.key:` in a Secret) and as CI variables often hold it. It blocks like a plain private key.
+  - An npm token in `.npmrc` (`//registry.npmjs.org/:_authToken=…`); `${NPM_TOKEN}` stays quiet.
+  - Unquoted passwords and tokens in `.pypirc`, `.npmrc`, kubeconfig and `~/.aws/credentials`, which have no file extension the settings check knew.
+  - `.pypirc` is a saved login. GPS tracks (`.gpx`, `.tcx`, `.fit`) warn: runs and rides usually start at home. So do your own data exports: Google Takeout archives and its location history, exported WhatsApp chats, `contacts.csv`.
+  - A date of birth (`DOB:` or `Born on` followed by a date); `01/01/2000`-style defaults stay quiet.
+  - A Singapore mobile number written without +65 next to a word like "mobile", "HP" or "WhatsApp", and a home address in a public housing block (`Blk` and a block number, then a `#floor-unit` number). Shop and office addresses (a street and a postal code) stay quiet: a travel app's 120 shop addresses were the reason.
+  - On 54 fresh repositories (portfolios, resumes, Kubernetes homelabs, fitness, AWS and npm projects), these rules added no false warnings; 1,423 warnings in that set were checked by hand, 98% real, and all 32 blocks were real. The benchmark and your-own-repos runs are unchanged.
+
 ## 3.2.2
 
 ### Security

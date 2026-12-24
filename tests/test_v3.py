@@ -1179,3 +1179,64 @@ def test_unquoted_key_in_a_settings_file_is_found_and_masked(engine, path: str, 
 ])
 def test_unquoted_settings_that_are_not_keys_stay_quiet(engine, path: str, line: str) -> None:
     assert "secret-generic-assignment" not in rules(engine.scan_text(path, line)[0])
+
+
+# Gap check, 24 Dec: everything below is a benign unit-test mock, not a real key, person or address.
+_MOCK_AWS = "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq"  # 40 characters, made up
+
+
+def _mock_encoded_key() -> str:
+    import base64
+    body = "MIIEowIBAAKCAQEA" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6" * 8
+    return base64.b64encode(f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n-----END RSA PRIVATE KEY-----\n".encode()).decode()
+
+
+@pytest.mark.parametrize("path,line,rule,level", [
+    ("credentials", f"aws_secret_access_key = {_MOCK_AWS}", "secret-aws-secret-key", "error"),
+    ("deploy.yml", f"AWS_SECRET_ACCESS_KEY: {_MOCK_AWS}", "secret-aws-secret-key", "error"),
+    (".npmrc", "//registry.npmjs.org/:_authToken=Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4", "secret-npm-token", "error"),
+    (".pypirc", "password = Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3", "secret-generic-assignment", "warning"),
+    ("kubeconfig", "    token: Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3", "secret-generic-assignment", "warning"),
+    ("notes.md", "mobile: 8273 1946", "personal-phone", "warning"),
+    ("resume.md", "DOB: 12/04/1996", "personal-birth-date", "warning"),
+    ("about.md", "Born on 12 April 1996 in a small town", "personal-birth-date", "warning"),
+    ("contact.md", "Blk 412 Ang Mo Kio Ave 10 #08-1234 Singapore 560412", "personal-address-singapore", "warning"),
+])
+def test_gaps_found_24_dec(engine, path: str, line: str, rule: str, level: str) -> None:
+    findings, _ = engine.scan_text(path, line)
+    assert rules(findings).get(rule) == level, rules(findings)
+    assert all("Lp2Xc9Rt7" not in f.snippet and "8273 1946" not in f.snippet and "12/04/1996" not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("path", ["kubeconfig", "secret.yaml", "ci.env"])
+def test_a_base64_encoded_private_key_blocks(engine, path: str) -> None:
+    findings, _ = engine.scan_text(path, f"    client-key-data: {_mock_encoded_key()}")
+    assert rules(findings).get("secret-private-key-encoded") == "error"
+    assert all(_mock_encoded_key()[40:80] not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("path,line", [
+    ("docs/aws.md", "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+    (".npmrc", "//registry.npmjs.org/:_authToken=${NPM_TOKEN}"),
+    ("stats.md", "Visitors 9481 2735 last year"),
+    ("schema.py", 'birthday = "01/01/2000"'),
+    ("places.json", '"address": "6 Raffles Boulevard, #02-01, Singapore 039594"'),
+    ("trip.md", "Singapore 2026 trip"),
+])
+def test_gap_rules_stay_quiet_on_lookalikes(engine, path: str, line: str) -> None:
+    assert not [f for f in engine.scan_text(path, line)[0] if f.severity != "info"]
+
+
+@pytest.mark.parametrize("name,rule", [
+    (".pypirc", "risky-credential-store"),
+    ("exports/takeout-20261201T000000Z-001.zip", "risky-personal-export"),
+    ("WhatsApp Chat with Mom.txt", "risky-personal-export"),
+    ("contacts.csv", "risky-personal-export"),
+    ("Takeout/Location History/Records.json", "risky-personal-export"),
+    ("runs/2026-12-01.gpx", "risky-location-track"),
+    ("ride.fit", "risky-location-track"),
+])
+def test_gap_files_are_risky(name: str, rule: str) -> None:
+    from selfdox.risky_files import check_file_name
+    found = check_file_name(name)
+    assert found is not None and found.rule_id == rule
