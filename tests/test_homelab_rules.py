@@ -88,11 +88,12 @@ def test_binary_file_skipped_by_default_and_archive_scanned_when_enabled(
     with zipfile.ZipFile(archive_path, "w") as zf:
         zf.writestr("config/host.env", "API_HOST=http://192.168.99.5:8080\n")
 
+    # Small archives are opened in every scan now; --scan-archives only lifts the size limit.
     findings_no_arch, _, skipped_no_arch = engine.scan_file(
         archive_path, "bundle.zip", scan_archives=False
     )
-    assert skipped_no_arch is True
-    assert findings_no_arch == []
+    assert skipped_no_arch is False
+    assert any("192.168.99.5" in str(f.metadata.get("matched")) for f in findings_no_arch)
 
     findings_arch, _, skipped_arch = engine.scan_file(
         archive_path, "bundle.zip", scan_archives=True

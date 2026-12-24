@@ -1387,3 +1387,84 @@ def test_gap_round_three_files(name: str, rule: str, level: str) -> None:
 def test_round_three_file_lookalikes(name: str) -> None:
     from selfdox.risky_files import check_file_name
     assert check_file_name(name) is None
+
+
+# Gap check, round 4 (24 Dec): the same secrets in other formats, and inside archives. Benign unit-test mocks.
+_PW = "Zq8x7Lp2" + "Xc9Rt7Yw"
+
+
+@pytest.mark.parametrize("path,line,rule", [
+    ("app.xml", f"<password>{_PW}</password>", "secret-config-credential"),
+    ("web.config", f'<add key="ApiKey" value="{_PW}x1" />', "secret-config-credential"),
+    ("web.config", f'<add name="db" connectionString="Server=db1;User Id=sa;Password={_PW};" />', "secret-config-credential"),
+    ("a.cs", f'var c = "Password={_PW};Server=db1;";', "secret-config-credential"),
+    ("wp-config.php", f"define('DB_PASSWORD', '{_PW}');", "secret-config-credential"),
+    ("app.properties", f"spring.datasource.url=jdbc:mysql://db1:3306/app?user=root&password={_PW}", "secret-config-credential"),
+    ("setup.sh", f'echo "machine api.mycorp.io login bob password {_PW}" > ~/.netrc', "secret-config-credential"),
+    ("a.sh", f'curl "https://api.mycorp.io/v1?api_key={_PW}"', "secret-config-credential"),
+    ("a.ps1", f'$Password = ConvertTo-SecureString "{_PW}" -AsPlainText -Force', "secret-config-credential"),
+    ("a.bat", f"set PASSWORD={_PW}", "secret-generic-assignment"),
+])
+def test_gaps_round_four_formats(engine, path: str, line: str, rule: str) -> None:
+    findings, _ = engine.scan_text(path, line)
+    assert rules(findings).get(rule) == "warning", rules(findings)
+    assert all("Lp2Xc9" not in f.snippet for f in findings)
+
+
+def test_aws_secret_with_json_escaped_slashes(engine) -> None:
+    value = "Zq8x7Lp2Xc9Rt7Yw" + "\\/Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq"
+    assert rules(engine.scan_text("cfg.json", '{"aws_secret_access_key": "' + value + '"}')[0]).get("secret-aws-secret-key") == "error"
+
+
+@pytest.mark.parametrize("path,line", [
+    ("app.xml", "<password>${DB_PASSWORD}</password>"),
+    ("app.csproj", "<UserSecretsId>6f2d1a3b-8c4e-4b7a-9d2f-1e3c5a7b9d0f</UserSecretsId>"),
+    ("appsettings.json", '"Default": "Server=db1;User Id=sa;Password={0};"'),
+    ("a.js", "fetch(`https://api.x.io/v1?api_key=${apiKey}`)"),
+    ("wp-config.php", "define('AUTH_KEY', 'put your unique phrase here');"),
+    ("a.spec.ts", r"const RE = /https:\/\/x.app\/maintenance\?token=([A-Za-z0-9]+)/;"),
+])
+def test_gaps_round_four_lookalikes(engine, path: str, line: str) -> None:
+    assert not [f for f in engine.scan_text(path, line)[0] if f.severity != "info"]
+
+
+def _zip(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_archives_are_opened_in_every_scan(config, temp_git_repo: TempGitRepo) -> None:
+    import gzip
+    secret = f'API_TOKEN="{_PW}1Bc6"\n'.encode()
+    (temp_git_repo.root / "backup.zip").write_bytes(_zip({"app/.env": secret}))
+    (temp_git_repo.root / "nested.zip").write_bytes(_zip({"inner.zip": _zip({"deep/settings.py": secret})}))
+    (temp_git_repo.root / "dump.sql.gz").write_bytes(gzip.compress(secret))
+    temp_git_repo.stage("backup.zip", "nested.zip", "dump.sql.gz")
+    found = {f.file_path for f in Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff").findings
+             if f.rule_id == "secret-generic-assignment"}
+    assert {"backup.zip!/app/.env", "nested.zip!/inner.zip!/deep/settings.py", "dump.sql.gz!/dump.sql"} <= found
+
+
+def test_a_removed_archive_is_found_in_history(config, temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / "old.zip").write_bytes(_zip({"conf/.env": f'DB_PASSWORD="{_PW}"\n'.encode()}))
+    temp_git_repo.stage("old.zip")
+    temp_git_repo.git("commit", "-qm", "add")
+    temp_git_repo.git("rm", "-q", "old.zip")
+    temp_git_repo.git("commit", "-qm", "remove")
+    found, _ = scan_history(temp_git_repo.root, CustomRulesEngine(config))
+    assert any(f.file_path.endswith(":old.zip!/conf/.env") and f.rule_id == "secret-generic-assignment" for f in found)
+
+
+def test_hostile_archives_stay_fast(engine) -> None:
+    import gzip
+    import time
+    bomb = _zip({f"f{i}.txt": b"\0" * 1_000_000 for i in range(150)})
+    nest = _zip({f"in{i}.zip": bomb for i in range(30)})
+    start = time.perf_counter()
+    for name, raw in (("bomb.zip", bomb), ("nest.zip", nest), ("bomb.gz", gzip.compress(b"A" * 100_000_000)),
+                      ("broken.zip", nest[: len(nest) // 2]), ("junk.tar.gz", b"\x1f\x8b" + b"\x00" * 500)):
+        engine.scan_bytes(name, raw)
+    assert time.perf_counter() - start < 10

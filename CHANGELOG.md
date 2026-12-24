@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Archives are opened in every scan: a `.env` zipped into `backup.zip`, a settings file in a `.tar.gz`, a key in `dump.sql.gz`, one zip inside another. Before, only `selfdox scan --scan-archives` and `selfdox package` looked inside, so audits and commit checks saw only the archive's name. Archives up to 20 MB are opened (`--scan-archives` lifts that to 200 MB), and archives removed in an old commit are opened too: their files show as `git:<commit>:old.zip!/conf/.env`. Members, member size and the total unpacked size are capped, and encrypted members are skipped: a zip bomb, a zip of 30 zip bombs and a 100 MB gzip bomb each take about a tenth of a second, and 600 damaged archives caused no crash.
+- Now found, the same secrets in other formats: XML elements (`<password>…</password>`), .NET `appSettings` and connection strings (`Server=…;Password=…;`), PHP `define('DB_PASSWORD', '…')`, passwords and tokens in URL queries (JDBC `?password=`, `?api_key=`), `.netrc` lines written by scripts, PowerShell `ConvertTo-SecureString "…" -AsPlainText`, `set PASSWORD=…` in batch files, PuTTY private keys, and AWS secret keys with JSON-escaped slashes. Variables, `{0}` placeholders, `<UserSecretsId>` and regular expressions stay quiet. On 51 fresh .NET, PHP, WordPress, Spring, PowerShell, Android and API-wrapper repositories this added no false warnings.
+
 ## 3.2.3
 
 ### Fixed

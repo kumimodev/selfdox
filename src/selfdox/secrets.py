@@ -117,7 +117,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-xai-key", "xAI API key", "xai-", r"\b(xai-[A-Za-z0-9]{80})\b"),
     _r("secret-replicate-token", "Replicate token", "r8_", r"\b(r8_[A-Za-z0-9]{37})\b"),
     _r("secret-aws-secret-key", "AWS secret access key", "aws_secret_access_key secret_access_key awssecretaccesskey",
-       r"(?i)(?:aws_?)?secret_?access_?key[\"']?\s*[=:]\s*[\"']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])"),
+       r"(?i)(?:aws_?)?secret_?access_?key[\"']?\s*[=:]\s*[\"']?((?:[A-Za-z0-9+]|\\?/){40,48})(?![A-Za-z0-9/+=])"),
     # A private key stored base64-encoded: kubeconfig client-key-data, Kubernetes secrets, CI variables.
     _r("secret-private-key-encoded", "Private key (base64-encoded)", "ls0tls1crudjtib",
        r"\b((?:LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t|LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0t|LS0tLS1CRUdJTiBFQyBQUklWQVRFIEtFWS0tLS0t"
@@ -163,6 +163,19 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-auth-header", "Login header (Authorization or session cookie)", "authorization cookie:",
        r"(?i)(?:\bauthorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+([A-Za-z0-9._~+/-]{20,500}={0,2})"
        r"|\bcookie[\"']?\s*:\s*[\"']?(?:[^\n;]*;\s*)?[\w-]*(?:sess|sid|token|auth)[\w-]*=([^;\s\"']{16,500}))",
+       severity="warning", generic=True),
+    _r("secret-putty-key", "PuTTY private key", "private-lines", r"^(Private-Lines:\s*\d+)\s*$"),
+    # The same settings, written the way other languages and formats write them.
+    _r("secret-config-credential", "Hard-coded credential in a config file",
+       "password passwd secret token apikey api_key api-key pwd connectionstring",
+       r"(?i)(?:<[\w:.-]*(?:password|passwd|secret|token|api[_-]?key|apikey)(?![\w:.-]*?id>)[\w:.-]*>([^<\s]{8,200})</"
+       r"|<add\s+key=\"[^\"]*(?:password|passwd|secret|token|api[_-]?key|apikey)[^\"]*\"\s+value=\"([^\"]{8,200})\""
+       r"|\bdefine\(\s*['\"][A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|AUTH_KEY|SALT)[A-Z0-9_]*['\"]\s*,\s*['\"]([^'\"]{8,200})['\"]"
+       r"|(?:server|data source|host|user id|uid|database|initial catalog)\s*=[^\"'\n<>]*?;\s*(?:password|pwd)\s*=\s*([^;\"'\s<>]{6,200})"
+       r"|\b(?:password|pwd)\s*=\s*([^;\"'\s<>]{6,200})\s*;\s*(?:server|data source|host|user id|uid|database|initial catalog)\s*="
+       r"|[?&](?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd)=([^&\s\"'#<>()\[\]\\{}]{12,200})"
+       r"|\bmachine\s+\S+\s+login\s+\S+\s+password\s+(\S{6,200})"
+       r"|ConvertTo-SecureString\s+(?:-String\s+)?[\"']([^\"']{8,200})[\"']\s+-AsPlainText)",
        severity="warning", generic=True),
     # A password typed on a command line in a script: mysql -pX, sshpass -p X, curl -u user:X, ansible_password=X.
     _r("secret-command-line-password", "Password on a command line", "mysql mysqldump sshpass curl ansible_ pass",

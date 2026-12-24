@@ -9,6 +9,8 @@ from __future__ import annotations
 import bisect
 import fnmatch
 import functools
+import gzip
+import io
 import ipaddress
 import math
 import os
@@ -60,7 +62,10 @@ _IPV6_RE = re.compile(
 
 _ULA_HINT_RE = re.compile(r"[fF][cCdD][0-9a-fA-F]{2}:")
 _KEY_BODY_RE = re.compile(r"[A-Za-z0-9+/]{40,}")
-_ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".whl", ".jar")
+_ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".whl", ".jar", ".gz")
+_DEFAULT_ARCHIVE_BYTES = 20 * 1_048_576  # archives up to this size are opened in every scan; --scan-archives lifts it
+_LARGE_ARCHIVE_BYTES = 200 * 1_048_576
+_MAX_UNPACKED_BYTES = 32 * 1_048_576  # per archive, whatever the headers claim: a zip bomb stops here
 _SEVERITY_ORDER = [Severity.INFO.value, Severity.WARNING.value, Severity.ERROR.value]
 _MAX_ARCHIVE_MEMBERS = 200
 _MAX_ARCHIVE_MEMBER_BYTES = 1_048_576
@@ -194,6 +199,11 @@ def is_likely_binary(data: bytes) -> bool:
         return shannon_entropy(sample) > 5.5
 
 
+def _looks_like_archive(raw: bytes) -> bool:
+    return raw[:4] == b"PK\x03\x04" or raw[:2] == b"\x1f\x8b" or raw[:3] == b"BZh" or raw[:6] == b"\xfd7zXZ\x00" or (
+        len(raw) > 262 and raw[257:262] == b"ustar")
+
+
 def is_archive_path(rel_path: str) -> bool:
     lower = rel_path.lower()
     return any(lower.endswith(ext) for ext in _ARCHIVE_EXTENSIONS)
@@ -227,7 +237,7 @@ _SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secr
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
 # Files where a value is written without quotes: .env, shell, YAML, compose, properties and the like.
 _SETTINGS_FILE = re.compile(r"(?i)(?:^|/)(?:\.env[\w.-]*|[\w.-]+\.env|[\w.-]+\.(?:ya?ml|properties|toml|ini|conf|cfg|sh|bash|zsh)"
-                            r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv|\.pypirc|\.npmrc|kubeconfig|\.kube/config|[\w.-]*\.tfvars|\.envrc|[\w.-]*\.hcl"
+                            r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv|\.pypirc|\.npmrc|kubeconfig|\.kube/config|[\w.-]*\.tfvars|\.envrc|[\w.-]*\.hcl|[\w.-]*\.(?:bat|cmd)"
                             r"|\.aws/(?:credentials|config))$")
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
 
@@ -920,8 +930,8 @@ class CustomRulesEngine:
                 return self.scan_lock_file(rel_path, abs_path.read_bytes()[:MAX_METADATA_BYTES]), 0, False
             if self.should_exclude(rel_path):
                 return [], 0, True
-            if scan_archives and is_archive_path(rel_path):
-                return self._scan_archive(abs_path, rel_path)
+            if is_archive_path(rel_path) and size <= (_LARGE_ARCHIVE_BYTES if scan_archives else _DEFAULT_ARCHIVE_BYTES):
+                return self._scan_archive(abs_path.read_bytes(), rel_path)
             if size > MAX_METADATA_BYTES:
                 return [], 0, True
             raw = abs_path.read_bytes()
@@ -949,6 +959,9 @@ class CustomRulesEngine:
         if by_name and matches_any_glob(rel_path, self.test_globs):
             by_name.severity = "info"
         named = [by_name] if by_name else []
+        if is_archive_path(rel_path) and len(raw) <= _DEFAULT_ARCHIVE_BYTES and _looks_like_archive(raw):
+            inside, suppressed, _ = self._scan_archive(raw, rel_path)
+            return named + inside, suppressed, not (named or inside)
         if len(raw) > self.max_file_size:
             found = named + (self._scan_binary(rel_path, raw) if is_likely_binary(raw) else [])
             return found, 0, not found
@@ -979,42 +992,77 @@ class CustomRulesEngine:
         text_findings, suppressed = self.scan_text(member_path, data.decode("utf-8", errors="ignore"))
         return found + text_findings, suppressed
 
-    def _scan_archive(self, abs_path: Path, rel_path: str) -> tuple[list[Finding], int, bool]:
-        """Inspect text entries inside zip or tar archives safely with member limits."""
+    def _scan_archive(self, raw: bytes, rel_path: str, depth: int = 0,
+                      budget: list[int] | None = None) -> tuple[list[Finding], int, bool]:
+        """Look inside zip, tar and gzip files: every member gets the same checks as a file, one nested archive deep.
+        Member count, member size and the total unpacked size are capped, so a hostile archive cannot stall a scan."""
         findings: list[Finding] = []
         suppressed = 0
-        lower = rel_path.lower()
-        try:
-            if lower.endswith((".zip", ".whl", ".jar")):
-                with zipfile.ZipFile(abs_path, "r") as zf:
-                    for count, info in enumerate(zf.infolist()):
-                        if count >= _MAX_ARCHIVE_MEMBERS:
-                            break
-                        if info.is_dir() or info.file_size > _MAX_ARCHIVE_MEMBER_BYTES:
-                            continue
-                        f_list, sup = self._scan_member(f"{rel_path}!/{info.filename}", zf.read(info))
-                        findings.extend(f_list)
-                        suppressed += sup
-                return findings, suppressed, False
+        budget = budget if budget is not None else [_MAX_UNPACKED_BYTES]  # shared with nested archives
 
-            if tarfile.is_tarfile(abs_path):
-                with tarfile.open(abs_path, "r:*") as tf:
-                    for count, member in enumerate(tf.getmembers()):
-                        if count >= _MAX_ARCHIVE_MEMBERS:
+        def visit(name: str, data: bytes) -> None:
+            nonlocal suppressed
+            member = f"{rel_path}!/{name}"
+            if depth == 0 and is_archive_path(name) and _looks_like_archive(data):
+                inner, sup, _ = self._scan_archive(data, member, depth + 1, budget)
+                named = check_file_name(name) if self.risky_files_enabled else None
+                if named:
+                    named.file_path = member
+                    findings.append(named)
+                findings.extend(inner)
+                suppressed += sup
+                return
+            f_list, sup = self._scan_member(member, data)
+            findings.extend(f_list)
+            suppressed += sup
+
+        def read_capped(stream: Any) -> bytes | None:
+            data = stream.read(min(_MAX_ARCHIVE_MEMBER_BYTES, budget[0]) + 1)
+            if len(data) > _MAX_ARCHIVE_MEMBER_BYTES:
+                return None  # bigger than a member may be, whatever its header said
+            budget[0] -= len(data)
+            return data
+
+        stream = io.BytesIO(raw)
+        try:
+            if zipfile.is_zipfile(stream):
+                with zipfile.ZipFile(stream, "r") as zf:
+                    for count, info in enumerate(zf.infolist()):
+                        if count >= _MAX_ARCHIVE_MEMBERS or budget[0] <= 0:
                             break
-                        if not member.isfile() or member.size > _MAX_ARCHIVE_MEMBER_BYTES:
-                            continue
-                        extracted = tf.extractfile(member)
-                        if extracted is None:
-                            continue
-                        data = extracted.read(_MAX_ARCHIVE_MEMBER_BYTES)
-                        f_list, sup = self._scan_member(f"{rel_path}!/{member.name}", data)
-                        findings.extend(f_list)
-                        suppressed += sup
+                        if info.is_dir() or info.file_size > _MAX_ARCHIVE_MEMBER_BYTES or info.flag_bits & 0x1:
+                            continue  # folders, big members and encrypted members
+                        with zf.open(info) as member:
+                            data = read_capped(member)
+                        if data is not None:
+                            visit(info.filename, data)
                 return findings, suppressed, False
-        except (OSError, zipfile.BadZipFile, tarfile.TarError):
-            return [], 0, True
-        return [], 0, True
+            stream.seek(0)
+            if raw[:2] == b"\x1f\x8b" and not rel_path.lower().endswith((".tar.gz", ".tgz")):
+                with gzip.GzipFile(fileobj=stream) as gz:  # one compressed file: dump.sql.gz, access.log.gz
+                    data = read_capped(gz)
+                if data is not None:
+                    inner = rel_path.rsplit("!/", 1)[-1].rsplit("/", 1)[-1][:-3] or "file"
+                    visit(inner, data)
+                    # The compressed file's own name was already judged: dump.sql.gz, not again as dump.sql.
+                    findings[:] = [f for f in findings if f.checker != "risky-files"]
+                return findings, suppressed, False
+            with tarfile.open(fileobj=stream, mode="r:*") as tf:
+                for count, member in enumerate(tf):
+                    if count >= _MAX_ARCHIVE_MEMBERS or budget[0] <= 0:
+                        break
+                    if not member.isfile() or member.size > _MAX_ARCHIVE_MEMBER_BYTES:
+                        continue
+                    extracted = tf.extractfile(member)
+                    if extracted is None:
+                        continue
+                    data = read_capped(extracted)
+                    if data is not None:
+                        visit(member.name, data)
+                return findings, suppressed, False
+        except (OSError, EOFError, zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError, NotImplementedError,
+                RuntimeError, ValueError):
+            return findings, suppressed, not findings
 
     def _brand_names_with_words(self, keys: list[str], words: dict[str, str]) -> str:
         """"Brand A ('word'), Brand B ('word')": a brand can count because of a word that does not look like its name."""

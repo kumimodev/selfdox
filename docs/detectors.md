@@ -151,6 +151,8 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-browser-cookies` | blocks | Exported browser cookies (logged-in sessions) |
 | `secret-wallet-private-key` | blocks | Wallet private key |
 | `secret-auth-header` | warns | Login header (Authorization or session cookie) |
+| `secret-putty-key` | blocks | PuTTY private key |
+| `secret-config-credential` | warns | Hard-coded credential in a config file |
 | `secret-command-line-password` | warns | Password on a command line |
 | `secret-postman-key` | blocks | Postman API key |
 | `secret-grafana-token` | blocks | Grafana token |

@@ -16,7 +16,7 @@ from pathlib import Path
 from .file_metadata import MAX_METADATA_BYTES
 from .models import Finding
 from .risky_files import check_file_name
-from .rules_engine import CustomRulesEngine
+from .rules_engine import CustomRulesEngine, is_archive_path
 
 _HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)")
 _COMMIT_MARK = "\x1ecommit "
@@ -254,8 +254,13 @@ def _scan_history_files(
                 continue
             if engine.risky_files_enabled and check_file_name(path):
                 named[path] = sha
-            if engine.is_metadata_path(path):
+            if engine.is_metadata_path(path) or is_archive_path(path):
                 added[blob] = (sha, path)
+    if any(is_archive_path(path) for _, path in added.values()):
+        # An archive still in the tree is read there; history adds only the archives that were removed or changed.
+        tree = subprocess.run(["git", "-C", str(repo_root), "ls-tree", "-r", "HEAD"], capture_output=True, check=False)
+        current = {line.split()[2] for line in tree.stdout.decode("utf-8", "replace").splitlines() if len(line.split()) >= 3}
+        added = {b: v for b, v in added.items() if not (is_archive_path(v[1]) and b in current)}
     findings: list[Finding] = []
     for path, commit in named.items():
         f = check_file_name(path)
@@ -263,13 +268,17 @@ def _scan_history_files(
             findings.append(_in_commit(f, commit, path))
     for blob, data in _read_small_blobs(repo_root, list(added)).items():
         commit, path = added[blob]
-        findings += [_in_commit(f, commit, path) for f in engine.scan_bytes(path, data)[0]]  # metadata and words inside
+        inside = engine.scan_bytes(path, data)[0]  # metadata, words inside, or the files inside an archive
+        if path in named:
+            inside = [f for f in inside if not (f.checker == "risky-files" and f.file_path == path)]  # named above
+        findings += [_in_commit(f, commit, path) for f in inside]
     return findings
 
 
 def _in_commit(f: Finding, sha: str, path: str) -> Finding:
     f.metadata.update({"commit": sha, "scope": "history", "path": path})
-    f.file_path = f"git:{sha[:12]}:{path}"
+    inner = f.file_path if f.file_path.startswith(f"{path}!/") else path  # keep "backup.zip!/app/.env"
+    f.file_path = f"git:{sha[:12]}:{inner}"
     return f
 
 

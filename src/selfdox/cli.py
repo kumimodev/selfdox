@@ -185,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also scan ALL git history/refs with `trufflehog git` (mandatory pre-publish gate; slower)",
     )
-    p_scan.add_argument("--scan-archives", action="store_true", help="Extract and scan zip/tar archives")
+    p_scan.add_argument("--scan-archives", action="store_true", help="Also open archives up to 200 MB (archives up to 20 MB are always opened)")
     p_scan.add_argument(
         "--report-format",
         choices=["text", "json", "sarif", "github-annotations", "markdown"],
