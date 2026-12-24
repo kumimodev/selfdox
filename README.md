@@ -244,7 +244,7 @@ how to fix them, and notes on the lines themselves:
 ```yaml
 - uses: actions/checkout@v7
   with: { fetch-depth: 0 }   # full history
-- uses: kumimodev/selfdox@v3.2.1
+- uses: kumimodev/selfdox@v3.2.2
   with: { comment: true }    # optional: one comment on the pull request, updated on each push
 ```
 
@@ -260,7 +260,7 @@ only added when you ask, because anyone can open the summary of a public reposit
 ```yaml
 repos:
   - repo: https://github.com/kumimodev/selfdox
-    rev: v3.2.1
+    rev: v3.2.2
     hooks:
       - id: selfdox
 ```
@@ -336,7 +336,7 @@ bugs.
 **Which systems does it run on?** Anywhere with Python 3.11+ and git. Every change is tested on Linux, macOS and
 Windows with Python 3.11, 3.12 and 3.13.
 
-**Which version should I use?** Pin an exact release such as `kumimodev/selfdox@v3.2.1`, or use `@v3` to get fixes
+**Which version should I use?** Pin an exact release such as `kumimodev/selfdox@v3.2.2`, or use `@v3` to get fixes
 as they are released. Each release lists its changes in the [changelog](CHANGELOG.md).
 
 **Is a clean result a guarantee?** No. It does not read text inside pictures, recognise faces or analyse writing style
