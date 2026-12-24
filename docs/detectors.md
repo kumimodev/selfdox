@@ -80,10 +80,12 @@ ID numbers are only reported when their check digit is valid.
 | `personal-iban` | warns | Bank account (IBAN) |
 | `personal-card-number` | warns | Payment card number |
 | `personal-phone` | warns | Phone number |
-| `personal-passport` | warns | Passport number |
-| `personal-home-location` | warns | Home location (map coordinates) |
+| `personal-id-korea` | blocks | Korean resident registration number |
+| `personal-id-japan` | blocks | Japanese My Number |
 | `personal-address` | warns | Home address |
 | `personal-birth-date` | warns | Date of birth |
+| `personal-passport` | warns | Passport number |
+| `personal-home-location` | warns | Home location (map coordinates) |
 | `personal-address-singapore` | warns | Home address (Singapore HDB flat) |
 | `personal-email` | warns | Personal email address |
 | `personal-wifi-name` | warns | Wi-Fi network name (findable on public maps) |

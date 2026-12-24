@@ -220,6 +220,13 @@ def _unescape(m: re.Match[str]) -> str:
     return chr(int(hexed, 16)) if hexed else chr(int(m.group(4)))
 
 
+_DIGIT_RUN = re.compile(r"\d(?:[ .()-]{0,2}\d){6,}")
+
+
+def _mask_run(m: re.Match[str]) -> str:
+    return m.group(0)[:2] + "••••••" + m.group(0)[-2:]
+
+
 _BINARY_KEY_BYTES = 16 * 1_048_576  # a database or a program: keys are read from its first 16 MB
 _PRINTABLE = bytes(range(0x20, 0x7f))
 _ASCII_RUN = re.compile(rb"[\x20-\x7e]{20,}")  # readable text inside a binary file; keys are at least 20 characters
@@ -897,10 +904,16 @@ class CustomRulesEngine:
         translated = _TRANSLATION_FILE.search(rel_path) is not None
         third_party = _THIRD_PARTY_FILE.search(rel_path) is not None
         for line_num, line in enumerate(lines, start=1):
+            numbers_here: set[str] = set()  # one number written twice on a line (a tel: link and its text) is one leak
             for hit in find_pii(line, rules):
                 if self._is_line_suppressed(line, hit.rule.rule_id):
                     suppressed += 1
                     continue
+                if hit.rule.rule_id == "personal-phone":
+                    tail = re.sub(r"\D", "", hit.value)[-9:]
+                    if tail in numbers_here:
+                        continue
+                    numbers_here.add(tail)
                 masked = mask_pii(hit.value, hit.rule.rule_id)
                 findings.append(
                     Finding(
@@ -915,7 +928,9 @@ class CustomRulesEngine:
                         line_number=line_num,
                         column=hit.start + 1,
                         message=f"{hit.rule.name}: {masked}",
-                        snippet=excerpt(line, hit.start).replace(hit.value, masked),
+                        # Every phone-length number on the line is masked: the same number often appears twice,
+                        # written two ways (a tel: link and the text shown), and only one of them matched.
+                        snippet=_DIGIT_RUN.sub(_mask_run, excerpt(line, hit.start).replace(hit.value, masked)),
                         metadata={"fingerprint": fingerprint(hit.value), "masked": masked},
                     )
                 )

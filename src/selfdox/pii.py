@@ -130,6 +130,26 @@ def _ssid_value(match: str) -> str:
     return value[1:-1] if value[:1] in "\"'" else value.split("#")[0].strip()
 
 
+_CJK_SAMPLE_PHONES = {"13800138000", "13888888888", "13900139000", "09012345678", "01012345678"}  # the usual samples
+_CJK_PHONE_WORDS = r"手机|手機|电话|電話|联系方式|聯絡方式|微信|携帯|電話番号|휴대폰|핸드폰|전화|연락처"
+
+
+def valid_korea_rrn(value: str) -> bool:
+    """YYMMDD-G… with a real date. The check digit is not tested: numbers issued since October 2020 have none."""
+    d = _digits(value)
+    month, day = int(d[2:4]), int(d[4:6])
+    return 1 <= month <= 12 and 1 <= day <= 31 and len(set(d[7:])) > 2 and "1234567" not in d
+
+
+def valid_my_number(value: str) -> bool:
+    d = _digits(value)
+    if len(d) != 12 or len(set(d)) < 4:
+        return False
+    total = sum(int(d[10 - n]) * (n + 2 if n <= 5 else n - 4) for n in range(11))
+    check = 0 if total % 11 <= 1 else 11 - total % 11
+    return check == int(d[11])
+
+
 def _rule(rule_id: str, name: str, severity: str, pattern: str, valid: Callable[[str], bool], context: str = "") -> PiiRule:
     return PiiRule(rule_id, name, severity, re.compile(pattern), valid, re.compile(context) if context else None)
 
@@ -153,7 +173,7 @@ PII_RULES: tuple[PiiRule, ...] = (
           r"(?<![\w.-])(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[ -]?\d{4}[ -]?\d{4}[ -]?\d{3,4}(?![\w.-])", valid_card,
           r"(?i)\bcard|visa|mastercard|amex|\bpan\b|credit"),
     _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])(?:\+|00)[1-9]\d{0,2}[ .()-]{0,2}\d(?:[ .()-]{0,2}\d){6,12}(?!\w)",
-          valid_phone, r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcall\b|\bcell\b|\bsms\b|telegram|手機|电话|電話"),
+          valid_phone, r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcall\b|\bcell\b|\bsms\b|telegram|" + _CJK_PHONE_WORDS),
     # A Singapore mobile number written without +65, next to a word that says it is a phone number.
     _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])[89]\d{3}[ -]?\d{4}(?![\w.-])",
           lambda v: len(set(_digits(v))) > 3 and "2345" not in v and "0000" not in v,
@@ -162,6 +182,25 @@ PII_RULES: tuple[PiiRule, ...] = (
     _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])01[0-9]-?\d{3,4}[ -]?\d{4}(?![\w.-])",
           lambda v: len(set(_digits(v))) > 3 and "2345678" not in _digits(v) and "0000" not in v,
           r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|\bh/?p\b|\bhp\s*(?:no|:)|duitnow"),
+    # Mobile numbers written the local way in China, Taiwan, Japan and Korea, next to a phone word in that language.
+    _rule("personal-phone", "Phone number", "warning",
+          r"(?<![\w+./-])(?:1[3-9]\d[ -]?\d{4}[ -]?\d{4}|09\d{2}-?\d{3}-?\d{3}|0[789]0-?\d{4}-?\d{4}|01[016789]-?\d{3,4}-?\d{4})(?![\w.-])",
+          lambda v: valid_phone(v) and len(_digits(v)) in (10, 11) and _digits(v) not in _CJK_SAMPLE_PHONES
+          and not _digits(v).startswith(("1380013800", "1380013900")),
+          r"(?i)phone|mobile|\btel\b|" + _CJK_PHONE_WORDS),
+    _rule("personal-id-korea", "Korean resident registration number", "error",
+          r"(?<![\w-])\d{6}-[1-4]\d{6}(?![\w-])", valid_korea_rrn, r"주민등록번호|주민번호|resident registration|\brrn\b"),
+    _rule("personal-id-japan", "Japanese My Number", "error",
+          r"(?<![\w-])\d{4}[ -]?\d{4}[ -]?\d{4}(?![\w-])", valid_my_number, r"マイナンバー|個人番号|my ?number"),
+    # A home address introduced as one, in Chinese, Japanese or Korean: it needs a house or flat number to count.
+    _rule("personal-address", "Home address", "warning",
+          r"(?:家庭住址|家庭地址|现住址|現住址|居住地址|我住在|我家住在|我家在|自宅住所|住所|자택\s*주소|집\s*주소)\s*[：:]?\s*"
+          r"([^\n]{0,40}?(?:省|市|区|區|县|縣|都|道|府|県|구|시|동)[^\n]{0,40}?\d{1,5}\s*(?:号|號|番地?|丁目|번지|호|室|楼|樓|-\d))",
+          lambda v: not re.search(r"(?:示例|例如|某某|XX|xx|○○|〇〇)", v)),
+    _rule("personal-birth-date", "Date of birth", "warning",
+          r"(?:出生日期|出生年月日?|生日|生年月日|誕生日|생년월일|생일)\s*[：:]?\s*"
+          r"((?:19|20)\d{2}\s*(?:年|[-/.])\s*\d{1,2}\s*(?:月|[-/.])\s*\d{1,2}\s*日?|(?:19|20)\d{2}년\s*\d{1,2}월\s*\d{1,2}일)",
+          lambda v: not re.search(r"(?:19|20)00\D+0?1\D+0?1|1970", v)),
     _rule("personal-passport", "Passport number", "warning",
           r"(?i)\bpassport\s*(?:no\.?|number|#)?\s*[:=-]\s*([A-Z]{1,2}\d{6,8}[A-Z]?)\b",
           lambda v: not re.search(r"(\d)\1{4}|1234567|0000", v)),
@@ -210,10 +249,10 @@ _EMAIL_HINT = re.compile(r"(?i)@(?:gmail|googlemail|outlook|hotmail|live|yahoo|i
 # Rules for things with fewer than seven digits in a row (a birth date, a block number, map coordinates): each wakes on
 # its own words, checked as plain text because a regex over every file costs more than the rules themselves.
 _WORDY_KEYS: dict[str, tuple[str, ...]] = {
-    "personal-birth-date": ("birth", "born", "dob", "d.o.b"),
+    "personal-birth-date": ("birth", "born", "dob", "d.o.b", "出生", "生日", "生年月日", "誕生日", "생년월일", "생일"),
     "personal-address-singapore": ("blk", "block"),
     "personal-home-location": ("home", "house", "flat", "apartment", "place"),
-    "personal-address": ("live at", "address"),
+    "personal-address": ("live at", "address", "住址", "地址", "我住在", "我家", "住所", "주소"),
 }
 
 

@@ -17,6 +17,13 @@
   - Base64-encoded text, such as a CI variable holding a whole `.env` or a cloud service-account file.
   - Keys written with escapes (`\u0067hp_…`, `&#103;hp_…`, `\x67hp_…`).
   - Database and data files deleted in old commits.
+- **Personal details written the Chinese, Japanese and Korean way:**
+  - Phone numbers next to 手机 / 電話番号 / 휴대폰 (and other local phone words), including local mobile formats for China, Taiwan, Japan and Korea.
+  - Korean resident registration numbers and Japanese My Number (check digit tested).
+  - Home addresses introduced as such (家庭住址, 我住在, 住所, 자택 주소), with a house or flat number.
+  - Birth dates (出生日期, 生年月日, 생년월일).
+  - Usual sample numbers (13800138000…) stay quiet.
+- Reports mask every phone-length number on a personal-data line. Before, a number written twice in different ways (a `tel:` link and the text shown) was masked only where it matched. The two copies are now one finding.
 - **One file can no longer stop an audit.** An unexpected error while checking a file becomes a note on that file ("selfdox could not finish checking this file, please report it"), and the scan goes on. `SELFDOX_DEBUG=1` raises it instead.
 - Issue forms: Bug, Missed leak, False alarm and Idea. Blank issues go to a form, and security reports go to the private page.
 

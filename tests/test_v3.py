@@ -1785,3 +1785,29 @@ def test_a_key_in_a_deleted_database_is_found_in_history(config, temp_git_repo: 
     temp_git_repo.git("commit", "-qm", "remove")
     found, _ = scan_history(temp_git_repo.root, CustomRulesEngine(config))
     assert any(f.rule_id == "secret-github-token" and "app.db" in f.file_path for f in found)
+
+
+# Personal details written the Chinese, Japanese and Korean way (24 Dec). Invented numbers and addresses only.
+@pytest.mark.parametrize(("line", "rule"), [
+    ("我的手机：+86 138 2794 6153", "personal-phone"), ("手机号：13827946153", "personal-phone"),
+    ("手機：0912-738-461", "personal-phone"), ("電話番号：090-3871-2946", "personal-phone"), ("휴대폰: 010-4827-3916", "personal-phone"),
+    ("주민등록번호: 900517-1827364", "personal-id-korea"), ("マイナンバー：3829 1746 5029", "personal-id-japan"),
+    ("家庭住址：北京市朝阳区建国路88号院3号楼2单元501室", "personal-address"), ("住所：東京都新宿区西新宿2-8-1", "personal-address"),
+    ("出生日期：1990年5月17日", "personal-birth-date"), ("생년월일: 1990년 5월 17일", "personal-birth-date"),
+])
+def test_personal_details_in_chinese_japanese_and_korean_are_found(engine, line: str, rule: str) -> None:
+    assert rule in {f.rule_id for f in engine.scan_text("about.md", line + "\n")[0]}
+
+
+@pytest.mark.parametrize("line", [
+    "订单号：13827946153", "手机号：13800000000", "手机：138-0013-8000", "家庭住址：XX省XX市XX区XX路XX号", "生日：2000年1月1日",
+    "主键 900517-1827364", "マイナンバー：1234 5678 9012", "时间戳 1382794615312", "住所：東京都○○区○○1-2-3",
+])
+def test_chinese_japanese_and_korean_look_alikes_stay_quiet(engine, line: str) -> None:
+    assert not engine.scan_text("about.md", line + "\n")[0]
+
+
+def test_a_number_written_twice_on_a_line_is_one_finding_and_fully_masked(engine) -> None:
+    line = '<a href="tel:(+86) 13827946153">(+86) 138-279-46153</a> 手机\n'
+    (phone,) = engine.scan_text("resume.html", line)[0]
+    assert "2794" not in phone.snippet and "279-46" not in phone.snippet
