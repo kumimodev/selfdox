@@ -7,6 +7,7 @@ duplicate findings are merged.
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import math
 import re
@@ -158,18 +159,20 @@ _PUBLIC_NAME = re.compile(r"(?i)(?:address|addr|contract|symbol|decimals|name|la
 def find_secrets(line: str, rules: Sequence[SecretRule] = SECRET_RULES) -> Iterator[SecretMatch]:
     """Yield plausible secrets in one line. Specific rules win over generic ones on overlap."""
     low = line.lower()
-    taken: list[tuple[int, int]] = []
+    taken: list[tuple[int, int]] = []  # sorted and never overlapping, so two neighbours answer "is this spot taken?"
     for rule in rules:
         if not any(k in low for k in rule.keywords):
             continue
         for m in rule.pattern.finditer(line):
             idx = next((i for i in range(1, m.re.groups + 1) if m.group(i) is not None), 0)
             start, end = m.span(idx)
-            if any(start < e and s < end for s, e in taken) or not _plausible(rule, m.group(idx)):
+            at = bisect.bisect_right(taken, (start, end))
+            if (at and taken[at - 1][1] > start) or (at < len(taken) and taken[at][0] < end) or not _plausible(
+                    rule, m.group(idx)):
                 continue
             if rule.rule_id == "secret-generic-assignment" and _PUBLIC_NAME.search(line[m.start():start]):
                 continue  # tokenAddress, secretName, apiKeyUrl: a name for something public, not the credential
-            taken.append((start, end))
+            bisect.insort(taken, (start, end))
             yield SecretMatch(rule, m.group(idx), start, end)
 
 

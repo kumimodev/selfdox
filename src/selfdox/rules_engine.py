@@ -6,6 +6,7 @@ always-available safety net.
 
 from __future__ import annotations
 
+import bisect
 import fnmatch
 import functools
 import ipaddress
@@ -113,7 +114,9 @@ def excerpt(line: str, start: int, width: int = 150) -> str:
     piece = line[left:right]
     # Mask secrets on the whole line first: a cut can drop a long key's closing quote, and redact() on the
     # cut text would then not see it at all and print the key.
-    for s, e in reversed(_secret_spans(line)):
+    spans = _secret_spans(line)
+    first = max(bisect.bisect_left(spans, (left, -1)) - 1, 0)  # spans never overlap: only the ones near the window
+    for s, e in reversed(spans[first:bisect.bisect_left(spans, (right, -1))]):
         if s < right and e > left:
             a, b = max(s, left) - left, min(e, right) - left
             piece = piece[:a] + (line[s : s + 4] if s >= left and e - s >= 16 else "") + "*" * 8 + piece[b:]
@@ -279,27 +282,53 @@ def _only_references(text: str) -> bool:
     return bool(values) and all(_ENV_REFERENCE.match(v) for v in values)
 
 
+_PREFIXES = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,3})\b")
+
+
+@functools.lru_cache(maxsize=256)
+def _prefixes_on(line: str) -> dict[str, str]:
+    """Each address written with /bits on a line, mapped to the bits of its first such spelling."""
+    found: dict[str, str] = {}
+    for m in _PREFIXES.finditer(line):
+        for cut in range(len(m.group(1))):  # "110.0.0.0/8" also holds "10.0.0.0/8", as a plain text search sees it
+            found.setdefault(m.group(1)[cut:], m.group(2))
+    return found
+
+
+@functools.lru_cache(maxsize=256)
+def _has_marker(marker: str, line: str) -> bool:
+    return marker in line
+
+
+@functools.lru_cache(maxsize=1024)
+def _line_has(pattern: re.Pattern[str], line: str) -> bool:
+    """A whole-line test, once per line: a minified line can hold thousands of findings."""
+    return pattern.search(line) is not None
+
+
 def _defines_range(line: str, matched: str, home_kind: bool = False) -> bool:
     """"MustParsePrefix("100.64.1.0/24")": code that names a whole network, not one machine."""
-    m = re.search(re.escape(matched) + r"/(\d{1,3})\b", line)
     if ":" in matched:
         return False  # an IPv6 prefix in code is as likely your own: made-up ones are caught as samples instead
-    if not m or int(m.group(1)) > (20 if home_kind else 24):  # a LAN /24 in code may well be the home network
+    bits = _prefixes_on(line).get(matched)  # read once per line: a long line can hold thousands of findings
+    if bits is None or int(bits) > (20 if home_kind else 24):  # a LAN /24 in code may well be the home network
         return False
     try:  # the network itself (10.2.0.0/16), not one machine written with its mask (192.168.40.156/24)
-        return ipaddress.ip_network(f"{matched}/{m.group(1)}", strict=True) is not None
+        return ipaddress.ip_network(f"{matched}/{bits}", strict=True) is not None
     except ValueError:
         return False
 
 
 def _in_template_expression(line: str, col: int) -> bool:
     """True when the text at col sits inside an unclosed {{ ... }} or {% ... %} template expression."""
-    before = line[:col]
-    return before.rfind("{{") > before.rfind("}}") or before.rfind("{%") > before.rfind("%}")
+    lo = max(0, col - 2000)  # a template expression is short; looking further back only costs time on long lines
+    return line.rfind("{{", lo, col) > line.rfind("}}", lo, col) or line.rfind("{%", lo, col) > line.rfind("%}", lo, col)
 
 
 def _in_trailing_comment(line: str, col: int) -> bool:
     """True when the text at col sits after a // comment marker that is not part of a URL."""
+    if col > 4000:
+        return False  # minified code: no comments worth reading, and the scan below grows with the line
     for m in re.finditer(r"(?<!:)//", line[:col]):
         if line[:m.start()].count('"') % 2 == 0 and line[:m.start()].count("`") % 2 == 0:
             return True
@@ -369,14 +398,14 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
             why = "program range"
         elif f.rule_id in _NETWORK_RULES and _in_template_expression(line, f.column - 1):
             why = "template default"  # {{ '172.16.0.1' | ipmath(...) }}: a value the project computes for everyone
-        elif f.rule_id in _NETWORK_RULES and (_CLOUD_NETWORK_KEY.search(line) or (
+        elif f.rule_id in _NETWORK_RULES and (_line_has(_CLOUD_NETWORK_KEY, line) or (
                 _CLOUD_PATH.search(rel_path) and re.search(r"(?i)cidr|subnet", line))):
             why = "cloud network"  # a VPC or virtual network in a cloud account, not a home
 
         elif f.rule_id == "homelab-ipv6-ula" and _quiet_ula(matched):
             why = "not a random home prefix"
         elif f.rule_id == "homelab-local-path" and _mount_target(line[:max(f.column - 1, 0)]) and (
-                _MOUNT_LINE.search(line)):
+                _line_has(_MOUNT_LINE, line)):
             why = "inside a container"  # -v ./data:/home/app/data, Volume=%h/x:/home/deno/functions
         elif f.rule_id == "homelab-local-path":
             user = matched.rstrip("/").rsplit("/", 1)[-1].lower()
@@ -384,7 +413,7 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
                 service_dirs = {m.group(1).lower() for line in lines for m in _SERVICE_DIR.finditer(line)}
             if len(user) >= 3 and (any(user in part for part in folders) or user in service_dirs):
                 why = "named after the project"  # /home/hubot in docker-hubot/, /home/derp in cmd/derper/, /etc/<app>
-        elif f.rule_id == "homelab-local-domain" and program and _URL_BASE.search(line[:max(f.column - 1, 0)]):
+        elif f.rule_id == "homelab-local-domain" and program and _URL_BASE.search(line[max(f.column - 400, 0):max(f.column - 1, 0)]):
             why = "placeholder base address"  # new URL(path, "http://bridge.local"): only there to parse a path
         elif f.rule_id == "homelab-local-domain" and "reply" in line.lower() and re.search(
                 r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
@@ -397,7 +426,7 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
             why = "named after the project"  # admin@doory.local in apps/doory/: the app's own default login
         elif f.rule_id == "homelab-local-domain" and re.search(r"(?i)(?:^|\.)example\.|^vsphere\.local$", matched):
             why = "example"  # pve1.example.lan; vsphere.local is VMware's built-in sign-in domain
-        elif f.rule_id == "homelab-lan-ip" and _CONTAINER_NETWORK.search(line) and _in_docker_range(matched) and (
+        elif f.rule_id == "homelab-lan-ip" and _line_has(_CONTAINER_NETWORK, line) and _in_docker_range(matched) and (
                 re.search(r"(?i)compose|network|docker|container", rel_path)):
             why = "container network"
         if why:
@@ -538,7 +567,7 @@ class CustomRulesEngine:
         return matches_any_glob(rel_path, self.exclude_globs)
 
     def _is_line_suppressed(self, line: str, rule_id: str) -> bool:
-        if not self.ignore_marker or self.ignore_marker not in line:
+        if not self.ignore_marker or not _has_marker(self.ignore_marker, line):
             return False
         idx = line.find(self.ignore_marker)
         tail = line[idx + len(self.ignore_marker) :].strip()

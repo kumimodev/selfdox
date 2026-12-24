@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import struct
@@ -946,6 +947,17 @@ def test_hostile_lines_stay_fast(plain_engine: CustomRulesEngine) -> None:
             start = time.perf_counter()
             plain_engine.scan_bytes(path, f"{text}\n".encode())
             assert time.perf_counter() - start < 1.0, (path, text[:20])
+
+
+def test_a_minified_line_full_of_findings_stays_fast_and_masked(plain_engine: CustomRulesEngine) -> None:
+    """Thousands of findings on one long line: each used to rescan the whole line (47 s for 6,000; now linear)."""
+    import time
+    line = "".join(f'host 192.168.{i % 200}.{i % 250 + 1} token="Zq8{i:05d}Lp2Xc9Rt7Yw" ' for i in range(3000))  # mocks
+    start = time.perf_counter()
+    findings, _ = plain_engine.scan_text("bundle.js", line)
+    assert time.perf_counter() - start < 5.0
+    assert len(findings) >= 3000
+    assert not any(re.search(r"Zq8\d{5}Lp2", f.snippet) for f in findings)
 
 
 def test_fresh_set_e(plain_engine: CustomRulesEngine) -> None:
