@@ -1,6 +1,6 @@
 # How accurate is it?
 
-Last measured: 24 Dec 2026, on selfdox 3.2.2.
+Last measured: 24 Dec 2026, on selfdox 3.2.3. The three gap checks in 3.2.3 used three more fresh sets (168 repositories), which are not in the totals below.
 
 **96% of the warnings selfdox gives are real**, measured on 7,090 warnings and blocks from 439 repositories, each
 checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96%, 78% and 97% in six fresh
