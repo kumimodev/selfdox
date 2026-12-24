@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- A key or password longer than about 110 characters could be printed unmasked. A report line shows a window of 150 characters around a finding, and the window was cut before masking, so a long value lost its closing quote and the masker no longer saw it. Values are now masked on the whole line before the cut, in the terminal, JSON, HTML and SARIF reports. Found on a fresh set of public repositories, where two long tokens in shell profiles were shown in full. Semgrep findings are masked too: their source lines were shown as they were.
+
 ## 3.2.1
 
 ### Fixed

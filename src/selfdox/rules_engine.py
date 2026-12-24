@@ -109,7 +109,20 @@ def excerpt(line: str, start: int, width: int = 150) -> str:
     if len(line) <= width:
         return line.strip()
     left = max(0, start - 40)
-    return ("…" if left else "") + line[left : left + width].strip() + "…"
+    right = left + width
+    piece = line[left:right]
+    # Mask secrets on the whole line first: a cut can drop a long key's closing quote, and redact() on the
+    # cut text would then not see it at all and print the key.
+    for s, e in reversed(_secret_spans(line)):
+        if s < right and e > left:
+            a, b = max(s, left) - left, min(e, right) - left
+            piece = piece[:a] + (line[s : s + 4] if s >= left and e - s >= 16 else "") + "*" * 8 + piece[b:]
+    return ("…" if left else "") + piece.strip() + "…"
+
+
+@functools.lru_cache(maxsize=64)
+def _secret_spans(line: str) -> tuple[tuple[int, int], ...]:
+    return tuple(sorted((m.start, m.end) for m in find_secrets(line)))
 
 
 def _as_tuple(value: Any) -> tuple[str, ...]:

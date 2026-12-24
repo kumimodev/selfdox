@@ -380,7 +380,7 @@ class SemgrepRunner(OSSRunner):
                     line_number=int(start.get("line", 1) or 1),
                     column=int(start.get("col", 1) or 1),
                     message=str(extra.get("message", "Semgrep finding")),
-                    snippet=str(extra.get("lines", "")).strip()[:120],
+                    snippet=redact(str(extra.get("lines", "")).strip())[:120],
                 )
             )
         return findings, None

@@ -977,3 +977,51 @@ def test_fresh_set_f(plain_engine: CustomRulesEngine) -> None:
     assert _levels(plain_engine, "wg0.conf", "Address = 10.66.66.1/24", "homelab-lan-ip") in ([], ["info"])
     assert _levels(plain_engine, "README.md", "| VPN subnet | `10.13.13.0/24` |", "homelab-lan-ip") in ([], ["info"])
     assert _levels(plain_engine, "wg0.conf", "Address = 10.66.67.1/24", "homelab-lan-ip") == ["warning"]
+
+
+# --- long secrets stay masked when the snippet is cut ----------------------------------------
+
+def _long_mock(n: int) -> str:
+    """Benign unit-test mock: hashed filler, not a real key."""
+    import hashlib
+    out = ""
+    while len(out) < n:
+        out += hashlib.sha256(f"selfdox-test-mock-{len(out)}".encode()).hexdigest()
+    return out[:n]
+
+
+_LONG_MOCKS = [
+    'export DEMO_SECRET_TOKEN="{v}"'.format(v=_long_mock(140)),
+    '# export TB_SECRET_TOKEN="{v}"'.format(v=_long_mock(190)),
+    'token: "{v}"'.format(v=_long_mock(200)),
+    "GH=github_pat_" + "Ab3" * 40,
+]
+
+
+@pytest.mark.parametrize("pad", [0, 30, 90, 200])
+@pytest.mark.parametrize("line", _LONG_MOCKS)
+def test_long_secret_is_masked_wherever_the_snippet_is_cut(engine, line: str, pad: int) -> None:
+    text = "x" * pad + " curl 192.168.50.7 " + line + " # host 192.168.50.8"
+    findings, _ = engine.scan_text("deploy.sh", text)
+    assert any(f.checker == "secrets" for f in findings)
+    value = next(m.value for m in find_secrets(text))
+    pieces = {value[i:i + 12] for i in range(4, len(value) - 12)}
+    for f in findings:
+        shown = f.snippet + " " + f.message
+        assert not any(p in shown for p in pieces), (f.rule_id, f.snippet)
+
+
+def test_long_secret_is_masked_in_every_report(temp_git_repo: TempGitRepo, tmp_path: Path, capsys) -> None:
+    repo = temp_git_repo
+    value = _long_mock(160)
+    repo.write("profile", 'export DEMO_SECRET_TOKEN="' + value + '"\n')
+    repo.stage("profile")
+    repo.commit("add profile")
+    html, sarif = tmp_path / "r.html", tmp_path / "r.sarif"
+    main(["audit", str(repo.root), "--no-self", "--private-config", "none", "--json",
+          "--html", str(html), "--sarif", str(sarif)])
+    out = capsys.readouterr().out
+    main(["audit", str(repo.root), "--no-self", "--private-config", "none"])
+    out += capsys.readouterr().out
+    for text in (out, html.read_text(encoding="utf-8"), sarif.read_text(encoding="utf-8")):
+        assert value[4:20] not in text
