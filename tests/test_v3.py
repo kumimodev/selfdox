@@ -1134,3 +1134,22 @@ def test_hosted_notebook_users_are_not_people(engine) -> None:
     trace = "File /home/jupyterlab/conda/lib/python3.6/site-packages/decorator.py"
     assert "homelab-local-path" not in _loud(engine.scan_text("lab.ipynb", trace)[0])
     assert "homelab-local-path" in _loud(engine.scan_text("lab.ipynb", trace.replace("jupyterlab", "mquill"))[0])
+
+
+@pytest.mark.parametrize("line,rule", [  # benign unit-test mocks shaped like each service's keys
+    ('Pinecone(api_key="pcsk_' + "Ab3dE9" + "_" + "Qx7Lm2Pz9Rt4Wv8Ny1Bc6Hd3Jf5Gk0Ls2Mq7Np4Xr9Sz1Tu6Vw3Ya8Zb5Cd0E" + '")',
+     "secret-pinecone-key"),
+    ('os.environ["LANGCHAIN_API_KEY"] = "lsv2_pt_' + "3f9a" * 8 + "_" + "a1b2c3d4e5" + '"', "secret-langsmith-key"),
+    ('TavilyClient(api_key="tvly-dev-' + "Qx7Lm2Pz9Rt4Wv8Ny1Bc6Hd3Jf5Gk0Ls" + '")', "secret-tavily-key"),
+    ('Perplexity(key="pplx-' + "Qx7Lm2Pz9Rt4Wv8Ny1Bc6Hd3Jf5Gk0Ls2Mq7Np4Xr9Sz1Tu6V" + '")', "secret-perplexity-key"),
+    ('os.environ["SERPAPI_API_KEY"] = "' + "4d8d9c1e7b3af02e65a1c9d7b4e8f3a2" + '"', "secret-generic-assignment"),
+    ("os.environ['MY_SERVICE_TOKEN'] = 'jgVvQx7Lm2Pz9Rt4Wv8Ny1Bc6Hd3'", "secret-generic-assignment"),
+])
+def test_ai_service_keys_and_environ_settings_are_found(engine, line: str, rule: str) -> None:
+    found = rules(engine.scan_text("agent.py", line)[0])
+    assert rule in found
+    assert all("Qx7Lm2Pz9R" not in f.snippet for f in engine.scan_text("agent.py", line)[0])
+
+
+def test_reading_a_key_from_the_environment_is_fine(engine) -> None:
+    assert not engine.scan_text("agent.py", 'key = os.environ["OPENAI_API_KEY"]\ntoken = config["api_token"]')[0]

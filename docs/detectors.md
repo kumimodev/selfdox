@@ -120,6 +120,10 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-groq-key` | blocks | Groq API key |
 | `secret-xai-key` | blocks | xAI API key |
 | `secret-replicate-token` | blocks | Replicate token |
+| `secret-langsmith-key` | blocks | LangSmith API key |
+| `secret-pinecone-key` | blocks | Pinecone API key |
+| `secret-tavily-key` | blocks | Tavily API key |
+| `secret-perplexity-key` | blocks | Perplexity API key |
 | `secret-linear-key` | blocks | Linear API key |
 | `secret-doppler-token` | blocks | Doppler token |
 | `secret-postman-key` | blocks | Postman API key |

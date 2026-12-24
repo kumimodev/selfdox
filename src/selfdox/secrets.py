@@ -83,6 +83,10 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-groq-key", "Groq API key", "gsk_", r"\b(gsk_[A-Za-z0-9]{52})\b"),
     _r("secret-xai-key", "xAI API key", "xai-", r"\b(xai-[A-Za-z0-9]{80})\b"),
     _r("secret-replicate-token", "Replicate token", "r8_", r"\b(r8_[A-Za-z0-9]{37})\b"),
+    _r("secret-langsmith-key", "LangSmith API key", "lsv2_", r"\b(lsv2_(?:pt|sk)_[0-9a-f]{32}_[0-9a-f]{8,12})\b"),
+    _r("secret-pinecone-key", "Pinecone API key", "pcsk_", r"\b(pcsk_[A-Za-z0-9]{4,10}_[A-Za-z0-9]{40,90})\b"),
+    _r("secret-tavily-key", "Tavily API key", "tvly-", r"\b(tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,64})\b"),
+    _r("secret-perplexity-key", "Perplexity API key", "pplx-", r"\b(pplx-[A-Za-z0-9]{40,64})\b"),
     _r("secret-linear-key", "Linear API key", "lin_api_", r"\b(lin_api_[A-Za-z0-9]{40})\b"),
     _r("secret-doppler-token", "Doppler token", "dp.pt. dp.st. dp.sa. dp.ct.",
        r"\b(dp\.(?:pt|st|sa|ct)\.[A-Za-z0-9]{40,44})\b"),
@@ -96,7 +100,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        severity="warning", generic=True),
     _r("secret-generic-assignment", "Hard-coded credential",
        "password passwd secret token api_key apikey api-key",
-       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'])?\s*(?::|=|:=|=>)\s*\\?[\"']"
+       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'])?\]?\s*(?::|=|:=|=>)\s*\\?[\"']"
        r"((?:[^\s\"'<>\\]|\\(?![\"'])){12,200})\\?[\"']",
        severity="warning", generic=True),
 )
