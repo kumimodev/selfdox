@@ -13,6 +13,17 @@
   - A Singapore mobile number written without +65 next to a word like "mobile", "HP" or "WhatsApp", and a home address in a public housing block (`Blk` and a block number, then a `#floor-unit` number). Shop and office addresses (a street and a postal code) stay quiet: a travel app's 120 shop addresses were the reason.
   - On 54 fresh repositories (portfolios, resumes, Kubernetes homelabs, fitness, AWS and npm projects), these rules added no false warnings; 1,423 warnings in that set were checked by hand, 98% real, and all 32 blocks were real. The benchmark and your-own-repos runs are unchanged.
 
+- Second gap check, more planted (made-up) leaks:
+  - Now found: HashiCorp Vault tokens (`hvs.`), Terraform Cloud tokens, New Relic, Notion (`secret_`, `ntn_`), Airtable, Figma, Mailgun, 1Password service accounts, Pulumi, Sentry, Docker Hub and Doppler config tokens. 56 kinds of key now.
+  - A Supabase service-role key, the one that bypasses every database rule. The key itself says what it is, so the public "anon" key and the local development key printed by `supabase start` stay quiet.
+  - Passwords typed on a command line in a script: `mysql -p…`, `sshpass -p …`, `curl -u user:…`, `ansible_password=…`. Variables (`$PASS`, `{{ vault_pw }}`) and `mysql -p` alone (it asks) stay quiet.
+  - A passport number, a Malaysian mobile number without +60, a PayNow number, home map coordinates (`home: <lat>, <long>`) and an address after "I live at" or "my address is".
+  - Files: Postman environment exports, `.vault-token`, `.terraformrc`, Firebase and Google service-account key files, `.ssh/authorized_keys`, macOS `.zsh_sessions` history, and personal documents by name (passport scans, payslips, bank statements, tax returns, ID card photos). A logo called `passport.png` or a `resume.pdf` stays quiet.
+- Fewer false warnings: a file with five or more different phone numbers is a directory (cinemas, shops, hotlines), so its numbers are notes; your own number repeats as one value and still warns. `my_email@…` is a placeholder. `UID:…@app.local` in a calendar file is an event ID, not a machine. `/home/galaxy` is the Galaxy platform's own user.
+- On 58 fresh repositories picked to trip these rules (Ansible, shell scripts, Supabase apps, Malaysian projects, travel and personal blogs, Terraform, Pulumi, Notion, Postman), the new rules raised no false warnings after the fix for the local development key, and found a real Supabase service-role key in a project's history. That set was the hardest so far: 60% real before this change and 71% after; most of what is left is one business's own contact number on every page and test data in API collections.
+
+- Speed: the first gap check made every scan about 10% slower, because one new pre-check ran a large search over every file. It is a plain word check now, and scans are back to 3.2.2's speed.
+
 ## 3.2.2
 
 ### Security

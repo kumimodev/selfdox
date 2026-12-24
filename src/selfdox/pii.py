@@ -157,7 +157,20 @@ PII_RULES: tuple[PiiRule, ...] = (
     # A Singapore mobile number written without +65, next to a word that says it is a phone number.
     _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])[89]\d{3}[ -]?\d{4}(?![\w.-])",
           lambda v: len(set(_digits(v))) > 3 and "2345" not in v and "0000" not in v,
-          r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|\bh/?p\b|\bhp\s*(?:no|:)"),
+          r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|\bh/?p\b|\bhp\s*(?:no|:)|paynow"),
+    # A Malaysian mobile number written without +60 (012-345 6789), next to a phone word.
+    _rule("personal-phone", "Phone number", "warning", r"(?<![\w+./-])01[0-9]-?\d{3,4}[ -]?\d{4}(?![\w.-])",
+          lambda v: len(set(_digits(v))) > 3 and "2345678" not in _digits(v) and "0000" not in v,
+          r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|\bh/?p\b|\bhp\s*(?:no|:)|duitnow"),
+    _rule("personal-passport", "Passport number", "warning",
+          r"(?i)\bpassport\s*(?:no\.?|number|#)?\s*[:=-]\s*([A-Z]{1,2}\d{6,8}[A-Z]?)\b",
+          lambda v: not re.search(r"(\d)\1{4}|1234567|0000", v)),
+    _rule("personal-home-location", "Home location (map coordinates)", "warning",
+          r"(?i)\b(?:home|my\s+(?:house|place|flat|apartment))\b[^\n\d-]{0,20}[:=]?\s*[\[(]?\s*-?\d{1,2}\.\d{4,},\s*-?\d{1,3}\.\d{4,}",
+          lambda v: not re.search(r"(?:^|\D)0\.0+,|37\.42\d*,\s*-122\.08|51\.50\d*,\s*-0\.12", v)),
+    _rule("personal-address", "Home address", "warning",
+          r"(?i)\b(?:i\s+live\s+at|my\s+(?:home\s+)?address\s+is|home\s+address\s*[:=-])\s*\d{1,5}[a-z]?\s+[A-Za-z][^\n]{4,60}",
+          lambda v: not re.search(r"(?i)123 main|1 infinite|1600 amphitheatre|742 evergreen|example|your ", v)),
     _rule("personal-birth-date", "Date of birth", "warning",
           r"(?i)\b(?:d\.?o\.?b\.?|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?)\s*[:=-]?\s*"
           r"(?:\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}"
@@ -173,7 +186,7 @@ PII_RULES: tuple[PiiRule, ...] = (
           r"proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.(?:com|me|ch|de|net|ru|cn)(?![\w.-])",
           lambda v: not re.match(r"(?i)(?:you|your|user|name|me|example|test|foo|john\.?doe|jane\.?doe|someone|"
                                  r"alice|bob|carol|charlie|dave|eve|mallory|"
-                                 r"first\.?last|username|email|noreply|no-reply|abc|xyz)[._+-]?\d*@", v)),
+                                 r"first\.?last|username|email|my[._-]?e?mail|your[._-]?e?mail|noreply|no-reply|abc|xyz)[._+-]?\d*@", v)),
     _rule("personal-wifi-name", "Wi-Fi network name (findable on public maps)", "warning",
           r"(?i)(?<![\w.-])(?:ssid|wifi[_-]?ssid|wlan[_-]?ssid)\s*[=:]\s*(?:\"[^\"\n]{1,32}\"|'[^'\n]{1,32}'|[^\s\"'#;,(){}.]{2,32}\s*(?:#.*)?$)"
           r"|(?i:(?<![\w-])WIFI:(?:[TPHIR]:(?:[^;\\\n]|\\.)*;)*?S:(?:[^;\\\n]|\\.){1,32}(?=;))",
@@ -194,17 +207,23 @@ def rules_in(text: str) -> tuple[PiiRule, ...]:
 _EMAIL_HINT = re.compile(r"(?i)@(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|proton|protonmail|pm|gmx|mail|yandex|qq|163|126|aol|zoho)\.")
 
 
-_WORDY = ("personal-birth-date", "personal-address-singapore", "personal-phone")
-_WORDY_HINT = re.compile(r"(?i)\b(?:d\.?o\.?b|birth|born|blk|block|phone|mobile|tel|whatsapp|cell|sms|telegram|h/?p)\b")
+# Rules for things with fewer than seven digits in a row (a birth date, a block number, map coordinates): each wakes on
+# its own words, checked as plain text because a regex over every file costs more than the rules themselves.
+_WORDY_KEYS: dict[str, tuple[str, ...]] = {
+    "personal-birth-date": ("birth", "born", "dob", "d.o.b"),
+    "personal-address-singapore": ("blk", "block"),
+    "personal-home-location": ("home", "house", "flat", "apartment", "place"),
+    "personal-address": ("live at", "address"),
+}
 
 
 def rules_in_without_email(text: str) -> tuple[PiiRule, ...]:
     numbers = _NUMBER_HINT.search(text) is not None
-    if not numbers and _WORDY_HINT.search(text):  # a birth date, a postal code or an 8-digit mobile: words lead
-        wordy = tuple(r for r in PII_RULES if r.rule_id in _WORDY and r.pattern.search(text)
-                      and (r.context is None or r.context.search(text)))
-        return (*wordy, *(r for r in _rules_by_hint(text, numbers) if r not in wordy))
-    return _rules_by_hint(text, numbers)
+    low = text.lower()
+    wanted = {rule_id for rule_id, keys in _WORDY_KEYS.items() if any(k in low for k in keys)}
+    wordy = tuple(r for r in PII_RULES if r.rule_id in wanted and r.pattern.search(text))
+    base = _rules_by_hint(text, numbers)
+    return (*wordy, *(r for r in base if r not in wordy)) if wordy else base
 
 
 def _rules_by_hint(text: str, numbers: bool) -> tuple[PiiRule, ...]:

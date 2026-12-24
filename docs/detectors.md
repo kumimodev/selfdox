@@ -80,6 +80,9 @@ ID numbers are only reported when their check digit is valid.
 | `personal-iban` | warns | Bank account (IBAN) |
 | `personal-card-number` | warns | Payment card number |
 | `personal-phone` | warns | Phone number |
+| `personal-passport` | warns | Passport number |
+| `personal-home-location` | warns | Home location (map coordinates) |
+| `personal-address` | warns | Home address |
 | `personal-birth-date` | warns | Date of birth |
 | `personal-address-singapore` | warns | Home address (Singapore HDB flat) |
 | `personal-email` | warns | Personal email address |
@@ -131,6 +134,19 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-perplexity-key` | blocks | Perplexity API key |
 | `secret-linear-key` | blocks | Linear API key |
 | `secret-doppler-token` | blocks | Doppler token |
+| `secret-vault-token` | blocks | HashiCorp Vault token |
+| `secret-terraform-cloud-token` | blocks | Terraform Cloud token |
+| `secret-newrelic-key` | blocks | New Relic key |
+| `secret-notion-token` | blocks | Notion integration token |
+| `secret-airtable-token` | blocks | Airtable token |
+| `secret-figma-token` | blocks | Figma token |
+| `secret-mailgun-key` | blocks | Mailgun key |
+| `secret-1password-token` | blocks | 1Password service account token |
+| `secret-pulumi-token` | blocks | Pulumi access token |
+| `secret-sentry-token` | blocks | Sentry auth token |
+| `secret-docker-token` | blocks | Docker Hub access token |
+| `secret-service-role-jwt` | blocks | Service-role token (full database access) |
+| `secret-command-line-password` | warns | Password on a command line |
 | `secret-postman-key` | blocks | Postman API key |
 | `secret-grafana-token` | blocks | Grafana token |
 | `secret-mapbox-secret` | blocks | Mapbox secret token |
@@ -162,9 +178,10 @@ Recognised by name.
 | `risky-terraform-state` | warns | Terraform state: stores passwords and keys in plain text |
 | `risky-kubeconfig` | warns | Kubernetes login file |
 | `risky-ide-user-data` | warns | Your editor's personal workspace: recent files, run settings and sometimes passwords |
-| `risky-ssh-hosts` | warns | SSH host list: names the servers you connect to |
+| `risky-ssh-hosts` | warns | SSH host or key list: names your servers, or the keys allowed into them |
 | `risky-backup-copy` | warns | Backup copy: may still hold details you removed from the real file |
 | `risky-personal-export` | warns | Your own data export: chats, contacts or your location history |
+| `risky-personal-document` | warns | A personal document by its name: an ID, payslip, bank or tax paper |
 | `risky-location-track` | warns | GPS track: shows where you went, and runs and rides usually start at home |
 
 ## Code that leaks once it runs

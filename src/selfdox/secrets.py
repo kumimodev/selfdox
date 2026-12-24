@@ -37,6 +37,24 @@ def _r(rule_id: str, name: str, keywords: str, pattern: str, **kw: object) -> Se
     return SecretRule(rule_id, name, tuple(keywords.split()), re.compile(pattern), **kw)  # type: ignore[arg-type]
 
 
+def _jwt_claims(token: str) -> dict:
+    import base64
+    import json
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    except (ValueError, IndexError, UnicodeDecodeError):
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def _jwt_role(token: str) -> str:
+    claims = _jwt_claims(token)
+    if claims.get("iss") == "supabase-demo":
+        return ""  # the local development key, the same on every machine and printed by `supabase start`
+    return str(claims.get("role", ""))
+
+
 # Group 1, when present, is the secret itself; otherwise the whole match is.
 SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-private-key", "Private key", "private",
@@ -97,8 +115,31 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-tavily-key", "Tavily API key", "tvly-", r"\b(tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,64})\b"),
     _r("secret-perplexity-key", "Perplexity API key", "pplx-", r"\b(pplx-[A-Za-z0-9]{40,64})\b"),
     _r("secret-linear-key", "Linear API key", "lin_api_", r"\b(lin_api_[A-Za-z0-9]{40})\b"),
-    _r("secret-doppler-token", "Doppler token", "dp.pt. dp.st. dp.sa. dp.ct.",
-       r"\b(dp\.(?:pt|st|sa|ct)\.[A-Za-z0-9]{40,44})\b"),
+    _r("secret-doppler-token", "Doppler token", "dp.pt. dp.st. dp.sa. dp.ct. dp.scim. dp.audit.",
+       r"\b(dp\.(?:pt|st|sa|ct|scim|audit)\.(?:[a-z0-9_-]{1,40}\.)?[A-Za-z0-9]{40,44})\b"),
+    _r("secret-vault-token", "HashiCorp Vault token", "hvs. hvb.", r"\b(hv[sb]\.[A-Za-z0-9_-]{90,})"),
+    _r("secret-terraform-cloud-token", "Terraform Cloud token", ".atlasv1.",
+       r"\b([A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_-]{60,})"),
+    _r("secret-newrelic-key", "New Relic key", "nrak- nrii- nrjs-", r"\b(NRAK-[A-Z0-9]{27}|NRII-[A-Za-z0-9_-]{32}|NRJS-[a-f0-9]{19})\b"),
+    _r("secret-notion-token", "Notion integration token", "secret_ ntn_",
+       r"\b(secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{40,50})\b"),
+    _r("secret-airtable-token", "Airtable token", "pat", r"\b(pat[A-Za-z0-9]{14}\.[a-f0-9]{64})\b"),
+    _r("secret-figma-token", "Figma token", "figd_ figu_", r"\b(fig[du]_[A-Za-z0-9_-]{40,})"),
+    _r("secret-mailgun-key", "Mailgun key", "mailgun", r"(?i)mailgun.{0,60}?\b(key-[0-9a-f]{32})\b"),
+    _r("secret-1password-token", "1Password service account token", "ops_eyj", r"\b(ops_eyJ[A-Za-z0-9_+/=-]{100,})"),
+    _r("secret-pulumi-token", "Pulumi access token", "pul-", r"\b(pul-[a-f0-9]{40})\b"),
+    _r("secret-sentry-token", "Sentry auth token", "sntrys_ sntryu_", r"\b(sntrys_eyJ[A-Za-z0-9_+/=-]{50,}|sntryu_[a-f0-9]{64})"),
+    _r("secret-docker-token", "Docker Hub access token", "dckr_pat_ dckr_oat_", r"\b(dckr_(?:pat|oat)_[A-Za-z0-9_-]{27,})"),
+    # A Supabase-style JWT whose own payload says it bypasses every access rule. The public "anon" key stays quiet.
+    _r("secret-service-role-jwt", "Service-role token (full database access)", "eyj",
+       r"\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,})"),
+    # A password typed on a command line in a script: mysql -pX, sshpass -p X, curl -u user:X, ansible_password=X.
+    _r("secret-command-line-password", "Password on a command line", "mysql mysqldump sshpass curl ansible_ pass",
+       r"(?:\bmysql(?:dump|admin)?\b[^\n|;]*?\s-p([^\s\"'$<>-][^\s\"'$<>]{5,100})"
+       r"|\bsshpass\s+-p\s*[\"']?([^\s\"'$<>]{6,100})"
+       r"|\bcurl\b[^\n|;]*?\s(?:-u|--user)\s+[\"']?[^\s:\"'$]{1,64}:([^\s\"'$<>@]{6,100})"
+       r"|\bansible_(?:ssh_|become_)?pass(?:word)?\s*[=:]\s*[\"']?([^\s\"'$<>{]{6,100}))",
+       severity="warning", generic=True),
     _r("secret-postman-key", "Postman API key", "pmak-", r"\b(PMAK-[a-f0-9]{24}-[a-f0-9]{34})\b"),
     _r("secret-grafana-token", "Grafana token", "glc_ glsa_",
        r"\b(glc_[A-Za-z0-9+/]{32,400}={0,2}|glsa_[A-Za-z0-9]{32}_[a-f0-9]{8})(?![A-Za-z0-9+/_])"),
@@ -138,8 +179,12 @@ def entropy(text: str) -> float:
 def _plausible(rule: SecretRule, value: str) -> bool:
     if rule.rule_id == "secret-private-key":
         return True
+    if rule.rule_id == "secret-service-role-jwt":
+        return _jwt_role(value) == "service_role"
     if rule.rule_id == "secret-age-key":
         value = value[len("AGE-SECRET-KEY-1"):]  # the fixed prefix itself contains the word SECRET
+    elif rule.rule_id == "secret-notion-token" and value.startswith("secret_"):
+        value = value[len("secret_"):]
     if _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
         return False
     if "\\u" in value and re.search(r"\\u[0-9a-fA-F]{4}", value):
@@ -157,6 +202,8 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         return True
     if value.startswith("$") or re.search(r"\$[{(]|\{\{|%\(|\w\(|\{\w*\}", value):
         return False  # template, variable or function call
+    if value.startswith("eyJ") and value.count(".") == 2 and _jwt_claims(value).get("iss") == "supabase-demo":
+        return False  # Supabase's local development key: public, identical on every machine
     # Encrypted with SOPS or Ansible Vault: storing a secret this way is the safe way.
     if value.startswith(("ENC[", "$ANSIBLE_VAULT")):
         return False

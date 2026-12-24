@@ -1240,3 +1240,88 @@ def test_gap_files_are_risky(name: str, rule: str) -> None:
     from selfdox.risky_files import check_file_name
     found = check_file_name(name)
     assert found is not None and found.rule_id == rule
+
+
+# Gap check, round 2 (24 Dec). Benign unit-test mocks only: made-up keys, numbers and places.
+def _mock_jwt(claims: dict) -> str:
+    import base64
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+    return f"{enc({'alg': 'HS256', 'typ': 'JWT'})}.{enc(claims)}.Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq1B"
+
+
+_M = "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq1Bc"  # 43 made-up characters
+
+
+@pytest.mark.parametrize("path,line,rule,level", [
+    ("v.sh", "VAULT_TOKEN=hvs." + _M * 3, "secret-vault-token", "error"),
+    ("t.rc", f'token = "Zq8x7Lp2Xc9Rt7.atlasv1.{_M}{_M[:24]}"', "secret-terraform-cloud-token", "error"),
+    ("n.sh", "NR=" + "NRAK" + "-ZQ8X7LP2XC9RT7YW1BC6HD3MN4V", "secret-newrelic-key", "error"),
+    ("n.py", f'Client(auth="secret_{_M}")', "secret-notion-token", "error"),
+    ("a.py", 'k="patZq8x7Lp2Xc9Rt7.' + "3f9a1c7e5b2d4f6a" * 4 + '"', "secret-airtable-token", "error"),
+    ("f.py", f'k="figd_{_M[:40]}"', "secret-figma-token", "error"),
+    ("m.py", 'MAILGUN_KEY="' + "key" + '-3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e"', "secret-mailgun-key", "error"),
+    ("d.sh", f"DOPPLER_TOKEN=dp.st.prd.{_M}", "secret-doppler-token", "error"),
+    ("o.sh", "OP_SERVICE_ACCOUNT_TOKEN=ops_eyJ" + _M * 3, "secret-1password-token", "error"),
+    ("p.sh", "X=pul" + "-3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e4b6d8f0a", "secret-pulumi-token", "error"),
+    ("s.sh", "X=sntrys_eyJ" + _M * 2, "secret-sentry-token", "error"),
+    ("d.sh", "echo dckr" + f"_pat_{_M[:27]} | docker login", "secret-docker-token", "error"),
+    (".env", "SUPABASE_SERVICE_ROLE_KEY=" + _mock_jwt({"iss": "supabase", "role": "service_role"}), "secret-service-role-jwt", "error"),
+    ("run.sh", "mysql -u root -pZq8x7Lp2Xc9Rt7 app", "secret-command-line-password", "warning"),
+    ("run.sh", "sshpass -p Zq8x7Lp2Xc9Rt7 ssh pi@host", "secret-command-line-password", "warning"),
+    ("run.sh", "curl -u admin:Zq8x7Lp2Xc9Rt7 https://api.mycorp.io", "secret-command-line-password", "warning"),
+    ("hosts.ini", "web1 ansible_host=203.0.113.5 ansible_password=Zq8x7Lp2Xc9Rt7", "secret-command-line-password", "warning"),
+    ("trip.md", "Passport No: K8274615X", "personal-passport", "warning"),
+    ("notes.md", "hp: 012-374 6189", "personal-phone", "warning"),
+    ("pay.md", "PayNow: 9123 4876", "personal-phone", "warning"),
+    ("notes.md", "home: 1.35212, 103.81985", "personal-home-location", "warning"),
+    ("me.md", "I live at 18 Willow Crescent, Leeds", "personal-address", "warning"),
+])
+def test_gaps_round_two_found(engine, path: str, line: str, rule: str, level: str) -> None:
+    findings, _ = engine.scan_text(path, line)
+    assert rules(findings).get(rule) == level, rules(findings)
+    assert all("Lp2Xc9Rt7" not in f.snippet and "8274615" not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("path,line", [
+    (".env", "SUPABASE_ANON_KEY=" + _mock_jwt({"iss": "supabase", "role": "anon"})),
+    (".env", "SUPABASE_SERVICE_ROLE_KEY=" + _mock_jwt({"iss": "supabase-demo", "role": "service_role"})),
+    ("run.sh", "mysql -u root -p app_production"),
+    ("run.sh", 'curl -u "$USER:$PASS" https://api.mycorp.io'),
+    ("g.yml", 'ansible_password: "{{ vault_pw }}"'),
+    ("me.md", "I live at 742 Evergreen Terrace"),
+    ("docs.cs", '///   ExternalEmail = "my_email@mail.com",'),
+    ("portal.js", "'UID:' + code + '@bookings.local',"),
+])
+def test_gaps_round_two_lookalikes_stay_quiet(engine, path: str, line: str) -> None:
+    assert not [f for f in engine.scan_text(path, line)[0] if f.severity != "info"]
+
+
+@pytest.mark.parametrize("name,rule", [
+    ("dev.postman_environment.json", "risky-credential-store"), (".vault-token", "risky-credential-store"),
+    ("serviceAccountKey.json", "risky-credential-store"), ("app-firebase-adminsdk-ab12c-3f4e5d.json", "risky-credential-store"),
+    (".ssh/authorized_keys", "risky-ssh-hosts"), ("passport_scan.jpg", "risky-personal-document"),
+    ("payslip_2026_11.pdf", "risky-personal-document"), ("bank_statement.pdf", "risky-personal-document"),
+    (".zsh_sessions/AB12.history", "risky-shell-history"),
+])
+def test_gap_round_two_files(name: str, rule: str) -> None:
+    from selfdox.risky_files import check_file_name
+    found = check_file_name(name)
+    assert found is not None and found.rule_id == rule
+
+
+@pytest.mark.parametrize("name", ["docs/img/passport.png", "passport-logo.png", "resume.pdf"])
+def test_logos_and_resumes_are_not_personal_documents(name: str) -> None:
+    from selfdox.risky_files import check_file_name
+    assert check_file_name(name) is None
+
+
+def test_a_file_with_many_phone_numbers_is_a_directory(config, temp_git_repo: TempGitRepo) -> None:
+    lines = [f'{{"name": "Cinema {i}", "phone": "+48 71 {300 + i * 7} {4100 + i * 13}"}},' for i in range(6)]
+    (temp_git_repo.root / "cinemas.json").write_text("[\n" + "\n".join(lines) + "\n]\n")
+    (temp_git_repo.root / "contact.md").write_text("phone: +48 71 382 4917\n")
+    temp_git_repo.stage("cinemas.json")
+    temp_git_repo.stage("contact.md")
+    found = Scanner(config, run_oss=False).scan(temp_git_repo.root, mode="diff").findings
+    levels = {(f.file_path, f.severity) for f in found if f.rule_id == "personal-phone"}
+    assert ("contact.md", "warning") in levels
+    assert not any(p == "cinemas.json" and s != "info" for p, s in levels)

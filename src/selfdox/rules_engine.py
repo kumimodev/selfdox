@@ -227,7 +227,7 @@ _SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secr
 # Documentation pages: a made-up setting in a tutorial is the usual sample there.
 # Files where a value is written without quotes: .env, shell, YAML, compose, properties and the like.
 _SETTINGS_FILE = re.compile(r"(?i)(?:^|/)(?:\.env[\w.-]*|[\w.-]+\.env|[\w.-]+\.(?:ya?ml|properties|toml|ini|conf|cfg|sh|bash|zsh)"
-                            r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv|\.pypirc|\.npmrc|kubeconfig|\.kube/config"
+                            r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv|\.pypirc|\.npmrc|kubeconfig|\.kube/config|[\w.-]*\.tfvars|\.envrc|[\w.-]*\.hcl"
                             r"|\.aws/(?:credentials|config))$")
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
 
@@ -422,6 +422,8 @@ def _soften_samples(findings: list[Finding], lines: list[str], rel_path: str) ->
         elif f.rule_id == "homelab-local-domain" and "reply" in line.lower() and re.search(
                 r"(?i)\bno-?reply@|do-?not-?reply@|@no-?reply\.", line):
             why = "no-reply address"
+        elif f.rule_id == "homelab-local-domain" and "UID:" in line[max(f.column - 200, 0):max(f.column - 1, 0)]:
+            why = "calendar event ID"  # UID:<code>@app.local: a calendar file needs a unique name, not a host
         elif f.rule_id == "homelab-local-domain" and re.match(
                 r"/[\w.-]+(?:\s*[:=]|\s+(?:notin|in|exists)\b)", line[f.column - 1 + len(matched):]) and (
                 "://" not in line[:f.column - 1]):

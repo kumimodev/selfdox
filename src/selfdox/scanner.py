@@ -129,6 +129,20 @@ def _soften_container_subnets(findings: list[Finding]) -> None:
             f.metadata["softened"] = "the project's container network"
 
 
+def _soften_phone_directories(findings: list[Finding]) -> None:
+    """A file with five or more different phone numbers is a directory (shops, cinemas, hotlines), not your own number.
+    Your number shows up as one value, however often it repeats."""
+    by_file: dict[str, set[str]] = defaultdict(set)
+    for f in findings:
+        if f.rule_id == "personal-phone" and f.severity != "info":
+            by_file[f.file_path].add(str(f.metadata.get("fingerprint") or f.snippet))
+    crowded = {path for path, numbers in by_file.items() if len(numbers) >= 5}
+    for f in findings:
+        if f.file_path in crowded and f.rule_id == "personal-phone" and f.severity != "info" and not f.metadata.get("own"):
+            f.severity = "info"
+            f.metadata["softened"] = "a list of many numbers, not one person's"
+
+
 def _soften_example_secrets(findings: list[Finding], test_globs: list[str]) -> list[Finding]:
     """Keys in tests, docs and examples are nearly always samples: report them without blocking the commit."""
     for f in findings:
@@ -558,6 +572,7 @@ class Scanner:
             _soften_example_secrets(_merge_duplicate_secrets(_soften_unconfirmed_guesses(all_findings)), self.engine.test_globs)))
         _soften_project_defaults(all_findings)
         _soften_container_subnets(all_findings)
+        _soften_phone_directories(all_findings)
 
         # Deterministic sort for reproducible reports & incremental/full parity
         all_findings.sort(

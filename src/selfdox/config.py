@@ -139,7 +139,7 @@ PLACEHOLDER_USERS = (
     r"(?i:user(?:name|s|\d*)?|you|your[-_]?[a-z]*|the[-_]?user|user[-_]name|foo[a-z]*|me|my[-_]?[a-z]*|name|someone|somebody|example[-_a-z]*|test[a-z0-9_-]*|"
     r"foo|bar|baz|alice|bob|carol|john|jane|johndoe|janedoe|jdoe|jsmith|joe|hello|"
     r"runner(?:admin)?|ubuntu|debian|fedora|centos|arch|kali|vagrant|ec2-user|opc|azureuser|"
-    r"node|app|web|www|docker|container|vscode|codespace|gitpod|coder|jovyan|jupyterlab|linuxbrew|circleci|travis|jenkins|"
+    r"node|app|web|www|docker|container|vscode|codespace|gitpod|coder|jovyan|jupyterlab|galaxy|linuxbrew|circleci|travis|jenkins|"
     r"builder|build|ci|dev|developer|git|admin|administrator|root|guest|pi|steam|postgres|airflow|nonroot|deploy|deployer|[a-z]{2,}user|temp|tmp|tu[-_]?usuario|seu[-_]?usuario|usuario|utilisateur|votre[-_]?nom|benutzer(?:name)?|"
     r"httpd|nginx|apache|www-data|nobody|daemon|mysql|redis|mongodb|elasticsearch|grafana|prometheus|nextcloud|plex|"
     r"syncthing|transmission|deluge|jellyfin|homeassistant|hass|frappe|odoo|gitlab|gitea|minecraft|"

@@ -10,7 +10,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
     (re.compile(rf"(?i)(?:^|/)(?:{pattern})$"), rule_id, severity, message)
     for pattern, rule_id, severity, message in (
         (r"\.(?:bash|zsh|python|node_repl|psql|mysql|sqlite|irb)_history|\.history|\.Rhistory|"
-         r"ConsoleHost_history\.txt|fish_history|\.histfile|\.zhistory",
+         r"ConsoleHost_history\.txt|fish_history|\.histfile|\.zhistory|\.zsh_sessions/.+\.history",
          "risky-shell-history", "error", "Command history: everything you typed, including passwords"),
         (r"\.viminfo|\.netrwhist|\.lesshst|\.python_history\.bak|\.?recently-used\.xbel",
          "risky-editor-history", "warning", "Editor history: lists files and folders you opened"),
@@ -23,7 +23,10 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "risky-credential-file", "error", "Credential file"),
         (r"\.git-credentials|\.docker/config\.json|\.vscode/sftp\.json|sitemanager\.xml|recentservers\.xml|WinSCP\.ini|"
          r"rclone\.conf|\.s3cfg|\.boto|\.my\.cnf|\.aws/credentials|\.azure/accessTokens\.json|"
-         r"gcloud/(?:credentials|access_tokens)\.db|token\.pickle|client_secret[\w.-]*\.json|\.pypirc",
+         r"gcloud/(?:credentials|access_tokens)\.db|token\.pickle|client_secret[\w.-]*\.json|\.pypirc|"
+         r"\.vault-token|\.terraformrc|terraform\.rc|\.terraform\.d/credentials\.tfrc\.json|"
+         r"serviceAccountKey\.json|[\w.-]*-firebase-adminsdk-[\w-]+\.json|service[-_]account[-_]key[\w.-]*\.json|"
+         r"[\w.-]+\.postman_(?:environment|globals)\.json",
          "risky-credential-store", "warning", "A tool's saved logins: server addresses with passwords or tokens"),
         (r"secring\.gpg|\.gnupg/private-keys-v1\.d/.+|\.vault[_-]pass(?:word)?(?:\.txt)?|vault[_-]password(?:\.txt)?",
          "risky-credential-file", "error", "Credential file"),
@@ -50,14 +53,19 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "Xcode's personal settings, in a folder named after your Mac login"),
         (r"\.idea/(?:workspace\.xml|shelf/.+|usage\.statistics\.xml)|.+\.suo|.+\.(?:csproj|vbproj|vcxproj)\.user",
          "risky-ide-user-data", "warning", "Your editor's personal workspace: recent files, run settings and sometimes passwords"),
-        (r"(?:\.ssh/)?known_hosts(?:\.old)?|\.ssh/config", "risky-ssh-hosts", "warning",
-         "SSH host list: names the servers you connect to"),
+        (r"(?:\.ssh/)?known_hosts(?:\.old)?|\.ssh/config|\.ssh/authorized_keys2?", "risky-ssh-hosts", "warning",
+         "SSH host or key list: names your servers, or the keys allowed into them"),
         (r"(?!(?:.*/)?Cargo\.toml\.orig$).+\.(?:bak|orig|swp|swo)|.+\.bak[-_.]?[\w.-]*|.+~", "risky-backup-copy", "warning",
          "Backup copy: may still hold details you removed from the real file"),
         (r".+\.(?:pst|ost|eml|msg|mbox|vcf|ics)", "risky-personal-export", "warning", "Exported mail, contacts or calendar"),
         (r"takeout-\d[\w.-]*\.(?:zip|tgz|tar\.gz)|WhatsApp Chat with .+\.(?:txt|zip)|(?:google_)?contacts\.csv|"
          r"(?:.+/)?Location History/.+|Records\.json|Timeline(?:Edits)?\.json|Semantic Location History/.+",
          "risky-personal-export", "warning", "Your own data export: chats, contacts or your location history"),
+        (r"(?:[\w .-]*[-_ ])?(?:passport[-_ ]?(?:scan|photo|copy|page|front|back)|(?:pay|salary)[-_ ]?slip|"
+         r"bank[-_ ]?statement|tax[-_ ]?return|ir8a|nric[-_ ]?(?:front|back|scan|copy)?|mykad[-_ ]?(?:front|back)?|"
+         r"driv(?:ing|ers?)[-_ ]?licen[cs]e[-_ ]?(?:front|back|scan)?|birth[-_ ]?cert(?:ificate)?)(?:[-_ ][\w -]*)?"
+         r"\.(?:pdf|jpe?g|png|heic|webp)",
+         "risky-personal-document", "warning", "A personal document by its name: an ID, payslip, bank or tax paper"),
         (r".+\.(?:gpx|tcx|fit)", "risky-location-track", "warning",
          "GPS track: shows where you went, and runs and rides usually start at home"),
     )
