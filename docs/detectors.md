@@ -146,6 +146,11 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-sentry-token` | blocks | Sentry auth token |
 | `secret-docker-token` | blocks | Docker Hub access token |
 | `secret-service-role-jwt` | blocks | Service-role token (full database access) |
+| `secret-totp-seed` | blocks | Two-factor (TOTP) seed |
+| `secret-seed-phrase` | blocks | Wallet recovery words (seed phrase) |
+| `secret-browser-cookies` | blocks | Exported browser cookies (logged-in sessions) |
+| `secret-wallet-private-key` | blocks | Wallet private key |
+| `secret-auth-header` | warns | Login header (Authorization or session cookie) |
 | `secret-command-line-password` | warns | Password on a command line |
 | `secret-postman-key` | blocks | Postman API key |
 | `secret-grafana-token` | blocks | Grafana token |
@@ -166,13 +171,15 @@ Recognised by name.
 | `risky-ai-chat-log` | warns | AI chat log: may contain anything you pasted into it |
 | `risky-ai-local-settings` | warns | Personal AI assistant settings, meant to stay on your computer |
 | `risky-credential-file` | blocks | Credential file |
-| `risky-credential-store` | warns | A tool's saved logins: server addresses with passwords or tokens |
+| `risky-credential-store` | warns | A tool's saved login: a token that acts as you |
+| `risky-password-export` | warns | Looks like an export of saved passwords |
+| `risky-2fa-backup` | blocks | Two-factor backup or recovery codes: whoever has them can pass your 2FA |
+| `risky-browser-profile` | blocks | Browser profile file: saved passwords, cookies or browsing history |
 | `risky-memory-dump` | warns | Memory dump: holds whatever the program had in memory, often passwords and personal data |
 | `risky-database-copy` | warns | Copy of a database: may hold real people's accounts and data |
 | `risky-env-file` | warns | Environment file: usually holds secrets |
 | `risky-network-profile` | warns | Connection profile for a private network |
 | `risky-folder-metadata` | warns | System file listing the names of other files in this folder |
-| `risky-browser-profile` | blocks | Browser profile file: saved passwords, cookies or browsing history |
 | `risky-browser-recording` | warns | Browser network recording: usually holds your cookies and login tokens |
 | `risky-network-capture` | warns | Network capture: shows your addresses, devices and often passwords |
 | `risky-terraform-state` | warns | Terraform state: stores passwords and keys in plain text |

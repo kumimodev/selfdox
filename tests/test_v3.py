@@ -1325,3 +1325,65 @@ def test_a_file_with_many_phone_numbers_is_a_directory(config, temp_git_repo: Te
     levels = {(f.file_path, f.severity) for f in found if f.rule_id == "personal-phone"}
     assert ("contact.md", "warning") in levels
     assert not any(p == "cinemas.json" and s != "info" for p, s in levels)
+
+
+# Gap check, round 3 (24 Dec): account-takeover material. Benign unit-test mocks, assembled at run time.
+_HEX = "8f2a5594c3e1b07d" * 4  # 64 made-up hex characters
+_SEED = "orbit velvet canyon ripple garlic hollow tunnel absorb marble cactus jungle swift"
+_B32 = "N7XQ4RZK" + "2MWPL5TB" + "3HJY6VDC"  # base32 of made-up bytes
+
+
+@pytest.mark.parametrize("path,line,rule,level", [
+    ("2fa.md", f"otpauth://totp/Site:someone?secret={_B32}&issuer=Site", "secret-totp-seed", "error"),
+    ("wallet.txt", f'mnemonic: "{_SEED}"', "secret-seed-phrase", "error"),
+    ("notes.txt", f"seed phrase = {_SEED}", "secret-seed-phrase", "error"),
+    ("cookies.txt", ".site.example\tTRUE\t/\tTRUE\t1767225600\tLOGIN_INFO\t" + "AFmmF2sw" * 4, "secret-browser-cookies", "error"),
+    ("deploy.js", f'const PRIVATE_KEY = "0x{_HEX}";', "secret-wallet-private-key", "error"),
+    (".env", f"DEPLOYER_PRIVATE_KEY={_HEX}", "secret-wallet-private-key", "error"),
+    ("run.sh", 'curl -H "Authorization: Bearer ' + "Zq8x7Lp2Xc9Rt7Yw" * 2 + '"', "secret-auth-header", "warning"),
+    ("run.sh", "curl -H 'Cookie: sessionid=" + "Zq8x7Lp2Xc9Rt7Yw" * 2 + "'", "secret-auth-header", "warning"),
+])
+def test_gaps_round_three_found(engine, path: str, line: str, rule: str, level: str) -> None:
+    findings, _ = engine.scan_text(path, line)
+    assert rules(findings).get(rule) == level, rules(findings)
+    assert all(_HEX[8:40] not in f.snippet and "canyon ripple" not in f.snippet and "Lp2Xc9Rt7" not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("path,line", [
+    ("2fa.md", "otpauth://totp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&issuer=Example"),
+    ("2fa.md", "otpauth://totp/x?secret=MFRGGZDFMZTWQ2LK"),  # "abcdefghij": a test value
+    ("hardhat.config.js", 'mnemonic: "test test test test test test test test test test test junk"'),
+    ("README.md", "Your recovery phrase is the only way to restore the wallet if you lose your phone or forget it"),
+    (".env", "PRIVATE_KEY=ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),  # Hardhat's public test key
+    ("x.py", f'private_key_sha256 = "{_HEX}"'),
+    ("node_test.go", f'"Priv": "privkey:{_HEX}"'),
+    ("run.sh", 'curl -H "Authorization: Bearer $GITHUB_TOKEN"'),
+])
+def test_gaps_round_three_lookalikes_stay_quiet(engine, path: str, line: str) -> None:
+    assert not [f for f in engine.scan_text(path, line)[0] if f.severity != "info"]
+
+
+@pytest.mark.parametrize("name,rule,level", [
+    ("bitwarden_export_20261201.json", "risky-password-export", "error"),
+    ("1PasswordExport-ABC.1pux", "risky-password-export", "error"),
+    ("Takeout/Chrome/Passwords.csv", "risky-password-export", "error"),
+    ("passwords.csv", "risky-password-export", "warning"),
+    ("aegis-backup-20261201.json", "risky-2fa-backup", "error"),
+    ("github-recovery-codes.txt", "risky-2fa-backup", "error"),
+    ("youtube_cookies.txt", "risky-browser-profile", "error"),
+    (".config/gh/hosts.yml", "risky-credential-store", "warning"),
+    (".codex/auth.json", "risky-credential-store", "warning"),
+    ("AuthKey_ABCDE12345.p8", "risky-credential-file", "error"),
+    ("signal-2026-12-01-10-00-00.backup", "risky-personal-export", "warning"),
+    ("bookmarks_12_24_26.html", "risky-personal-export", "warning"),
+])
+def test_gap_round_three_files(name: str, rule: str, level: str) -> None:
+    from selfdox.risky_files import check_file_name
+    found = check_file_name(name)
+    assert found is not None and (found.rule_id, found.severity) == (rule, level)
+
+
+@pytest.mark.parametrize("name", ["src/cookies.ts", "elk/elk-example.p8", "docs/recovery.md"])
+def test_round_three_file_lookalikes(name: str) -> None:
+    from selfdox.risky_files import check_file_name
+    assert check_file_name(name) is None

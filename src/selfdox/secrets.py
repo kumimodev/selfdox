@@ -37,6 +37,21 @@ def _r(rule_id: str, name: str, keywords: str, pattern: str, **kw: object) -> Se
     return SecretRule(rule_id, name, tuple(keywords.split()), re.compile(pattern), **kw)  # type: ignore[arg-type]
 
 
+# Keys printed in tool and library docs (Hardhat/Anvil's first test accounts, the web3 docs example): public, worthless.
+_PUBLIC_WALLET_KEYS = ("ac0974bec39a17e36ba4a6b4d238ff944bacb478", "59c6995e998f97a5a0044966f0945389dc9e86da",
+                       "5de4111afa1a4b94908f83103eb1f1706367c2e6", "7c852118294e51e653712a81e05800f419141751",
+                       "47e179ec197488593b187f80a00eb0da91f1b9d0", "4c0883a69102937d6231471b5dbb6204fe512961")
+
+
+def _readable_base32(value: str) -> bool:
+    import base64
+    try:
+        raw = base64.b32decode(value.upper() + "=" * (-len(value) % 8))
+    except ValueError:
+        return False
+    return bool(raw) and sum(32 <= b < 127 for b in raw) >= 0.9 * len(raw)
+
+
 def _jwt_claims(token: str) -> dict:
     import base64
     import json
@@ -133,6 +148,22 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     # A Supabase-style JWT whose own payload says it bypasses every access rule. The public "anon" key stays quiet.
     _r("secret-service-role-jwt", "Service-role token (full database access)", "eyj",
        r"\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,})"),
+    # A two-factor seed: whoever has it gets your codes, so the second factor is gone.
+    _r("secret-totp-seed", "Two-factor (TOTP) seed", "otpauth://",
+       r"(?i)otpauth://[th]otp/[^\s\"'<>]*?[?&]secret=([A-Z2-7]{16,128})"),
+    # A wallet's recovery words: whoever has them owns the wallet.
+    _r("secret-seed-phrase", "Wallet recovery words (seed phrase)", "mnemonic seed recovery phrase",
+       r"(?i)(?:mnemonic|seed[ _-]?phrase|seed[ _-]?words|recovery[ _-]?phrase|secret[ _-]?recovery[ _-]?phrase)[\"']?\s*[:=]?\s*[\"'`]?"
+       r"((?:[a-z]{3,8}[ ,]+){11,23}[a-z]{3,8})\b"),
+    _r("secret-browser-cookies", "Exported browser cookies (logged-in sessions)", "cookie file true false",
+       r"(?im)^(?:#\s*(?:Netscape\s+)?HTTP\s+Cookie\s+File.*$|#HttpOnly_)?\.?[\w.-]+\.[a-z]{2,}\t(?:TRUE|FALSE)\t/[^\t]*\t(?:TRUE|FALSE)\t\d{1,12}\t[^\t\n]{1,100}\t([^\t\s]{16,4000})"),
+    _r("secret-wallet-private-key", "Wallet private key", "private priv wallet",
+       r"(?i)\b(?:[a-z_]*private[_-]?key|priv[_-]?key|wallet[_-]?key|deployer[_-]?key|signer[_-]?key)(?![a-z_]*(?:hash|sha|digest|fingerprint|_id|path|file))"
+       r"(?:[\"']\s*:\s*|\s*(?:=|:=|=>)\s*|\s*:\s+)[\"'`]?(?:0x)?([0-9a-fA-F]{64})(?![0-9a-fA-F])"),
+    _r("secret-auth-header", "Login header (Authorization or session cookie)", "authorization cookie:",
+       r"(?i)(?:\bauthorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+([A-Za-z0-9._~+/-]{20,500}={0,2})"
+       r"|\bcookie[\"']?\s*:\s*[\"']?(?:[^\n;]*;\s*)?[\w-]*(?:sess|sid|token|auth)[\w-]*=([^;\s\"']{16,500}))",
+       severity="warning", generic=True),
     # A password typed on a command line in a script: mysql -pX, sshpass -p X, curl -u user:X, ansible_password=X.
     _r("secret-command-line-password", "Password on a command line", "mysql mysqldump sshpass curl ansible_ pass",
        r"(?:\bmysql(?:dump|admin)?\b[^\n|;]*?\s-p([^\s\"'$<>-][^\s\"'$<>]{5,100})"
@@ -179,6 +210,15 @@ def entropy(text: str) -> float:
 def _plausible(rule: SecretRule, value: str) -> bool:
     if rule.rule_id == "secret-private-key":
         return True
+    if rule.rule_id == "secret-totp-seed":
+        # A real seed is random bytes. Examples spell words: "JBSWY3DP…" is "Hello", "GEZDGNBV…" is "12345".
+        return not (value.upper().startswith(("JBSWY3DP", "GEZDGNBV", "KRSXG5C", "ORSXG5A")) or _readable_base32(value))
+    if rule.rule_id == "secret-seed-phrase":
+        words = value.replace(",", " ").split()
+        return len(words) in (12, 15, 18, 21, 24) and len(set(words)) >= 9 and not _PLACEHOLDER_RE.search(value)
+    if rule.rule_id == "secret-wallet-private-key":
+        low = value.lower()
+        return len(set(low)) >= 10 and not low.startswith(_PUBLIC_WALLET_KEYS)
     if rule.rule_id == "secret-service-role-jwt":
         return _jwt_role(value) == "service_role"
     if rule.rule_id == "secret-age-key":

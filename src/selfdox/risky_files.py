@@ -28,6 +28,20 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          r"serviceAccountKey\.json|[\w.-]*-firebase-adminsdk-[\w-]+\.json|service[-_]account[-_]key[\w.-]*\.json|"
          r"[\w.-]+\.postman_(?:environment|globals)\.json",
          "risky-credential-store", "warning", "A tool's saved logins: server addresses with passwords or tokens"),
+        (r"bitwarden_export[\w.-]*\.(?:json|csv)|1PasswordExport[\w.-]*|.+\.1pux|.+\.1pif|lastpass[\w.-]*\.csv|"
+         r"(?:chrome|edge|brave|firefox|google|safari|opera|vivaldi)[ _/-]?passwords?\.csv|keepass[\w.-]*export[\w.-]*",
+         "risky-password-export", "error", "Password manager export: every password you saved, in plain text"),
+        (r"passwords?\.csv", "risky-password-export", "warning", "Looks like an export of saved passwords"),
+        (r"aegis-(?:backup|export)[\w.-]*\.(?:json|txt)|andotp[\w.-]*\.(?:json|aes)|.+\.2fas|"
+         r"(?:[\w.-]*[-_])?(?:recovery|backup|2fa)[-_]codes?[\w.-]*\.txt",
+         "risky-2fa-backup", "error", "Two-factor backup or recovery codes: whoever has them can pass your 2FA"),
+        (r"(?:[\w.-]*[-_])?cookies\.txt", "risky-browser-profile", "error",
+         "Exported browser cookies: logged-in sessions that anyone can reuse"),
+        (r"\.config/gh/hosts\.yml|\.codex/auth\.json|\.claude/\.credentials\.json|application_default_credentials\.json|"
+         r"\.local/share/keyrings/.+|\.password-store/.+|\.gem/credentials|\.cargo/credentials(?:\.toml)?|"
+         r"\.composer/auth\.json|\.m2/settings-security\.xml",
+         "risky-credential-store", "warning", "A tool's saved login: a token that acts as you"),
+        (r"AuthKey_[A-Z0-9]{10}\.p8", "risky-credential-file", "error", "Credential file"),
         (r"secring\.gpg|\.gnupg/private-keys-v1\.d/.+|\.vault[_-]pass(?:word)?(?:\.txt)?|vault[_-]password(?:\.txt)?",
          "risky-credential-file", "error", "Credential file"),
         (r"core\.\d{2,7}|.+\.(?:hprof|dmp|mdmp)", "risky-memory-dump", "warning",
@@ -59,7 +73,9 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "Backup copy: may still hold details you removed from the real file"),
         (r".+\.(?:pst|ost|eml|msg|mbox|vcf|ics)", "risky-personal-export", "warning", "Exported mail, contacts or calendar"),
         (r"takeout-\d[\w.-]*\.(?:zip|tgz|tar\.gz)|WhatsApp Chat with .+\.(?:txt|zip)|(?:google_)?contacts\.csv|"
-         r"(?:.+/)?Location History/.+|Records\.json|Timeline(?:Edits)?\.json|Semantic Location History/.+",
+         r"(?:.+/)?Location History/.+|Records\.json|Timeline(?:Edits)?\.json|Semantic Location History/.+|"
+         r"signal-\d{4}-\d{2}-\d{2}-[\d-]+\.backup|bookmarks_\d{1,2}_\d{1,2}_\d{2,4}\.html|apple_health_export/.+|"
+         r"(?:.+/)?Chrome/(?:BrowserHistory|History)\.json",
          "risky-personal-export", "warning", "Your own data export: chats, contacts or your location history"),
         (r"(?:[\w .-]*[-_ ])?(?:passport[-_ ]?(?:scan|photo|copy|page|front|back)|(?:pay|salary)[-_ ]?slip|"
          r"bank[-_ ]?statement|tax[-_ ]?return|ir8a|nric[-_ ]?(?:front|back|scan|copy)?|mykad[-_ ]?(?:front|back)?|"
