@@ -1718,3 +1718,70 @@ def test_doctor_shows_the_home_folder_as_a_tilde(monkeypatch, tmp_path: Path, ca
     assert cli._tilde(tmp_path / ".config" / "x.yaml") == "~" + os.sep + os.path.join(".config", "x.yaml")
     assert cli._tilde("/opt/tools/gitleaks") == "/opt/tools/gitleaks"
     assert cli._tilde(str(tmp_path) + "-other/x") == str(tmp_path) + "-other/x"
+
+
+# More places a key hides (24 Dec, round 7). Benign unit-test mocks.
+def test_a_key_in_a_small_binary_file_is_found(engine, tmp_path: Path) -> None:
+    import sqlite3
+    db = tmp_path / "app.db"
+    con = sqlite3.connect(db)
+    con.execute("create table s(k text)")
+    con.execute("insert into s values (?)", (_GH_MOCK,))
+    con.commit()
+    con.close()
+    (key,) = [f for f in engine.scan_bytes("data/app.db", db.read_bytes())[0] if f.rule_id == "secret-github-token"]
+    assert key.snippet.startswith("inside a binary file") and "Lp2Xc9" not in key.snippet
+    utf16 = b"\x00\x01\x02" + ("token=" + _GH_MOCK).encode("utf-16-le") + b"\x00\xff"
+    assert any(f.rule_id == "secret-github-token" for f in engine.scan_bytes("tool.exe", utf16)[0])
+
+
+@pytest.mark.parametrize("ext", ["gz", "bz2", "xz"])
+def test_a_key_in_a_bz2_or_xz_file_is_found(engine, ext: str) -> None:
+    import bz2
+    import gzip
+    import lzma
+    raw = {"gz": gzip.compress, "bz2": bz2.compress, "xz": lzma.compress}[ext](f"token={_GH_MOCK}\n".encode())
+    found = engine.scan_bytes(f"logs/app.log.{ext}", raw)[0]
+    assert any(f.rule_id == "secret-github-token" and f.file_path.endswith("!/app.log") for f in found)
+
+
+def test_a_key_inside_base64_text_is_found_and_pictures_stay_quiet(engine) -> None:
+    import base64
+    blob = base64.b64encode(f"GITHUB_TOKEN={_GH_MOCK}\n".encode()).decode()
+    (key,) = [f for f in engine.scan_text("ci.yml", f"env:\n  CONFIG_B64: {blob}\n")[0] if f.rule_id == "secret-github-token"]
+    assert "base64 of" in key.snippet and "Lp2Xc9" not in key.snippet
+    picture = base64.b64encode(bytes(range(256)) * 3).decode()
+    assert not engine.scan_text("README.md", f"![x](data:image/png;base64,{picture})\n")[0]
+
+
+@pytest.mark.parametrize("written", ["\\u0067hp_" + _GH_MOCK[4:], "&#103;hp_" + _GH_MOCK[4:], "\\x67hp_" + _GH_MOCK[4:]])
+def test_a_key_written_with_escapes_is_found(engine, written: str) -> None:
+    found = engine.scan_text("dump.json", f'{{"k": "{written}"}}\n')[0]
+    assert any(f.rule_id == "secret-github-token" and "Lp2Xc9" not in f.snippet for f in found)
+
+
+def test_one_broken_file_does_not_stop_the_audit(engine, monkeypatch) -> None:
+    import gzip
+    monkeypatch.delenv("SELFDOX_DEBUG")
+    monkeypatch.setattr(CustomRulesEngine, "_scan_archive", lambda *a, **k: 1 / 0)
+    (note,) = engine.scan_bytes("logs/a.gz", gzip.compress(b"x" * 10))[0]
+    assert note.rule_id == "scan-error" and note.severity == "info" and "ZeroDivisionError" in note.message
+    monkeypatch.setenv("SELFDOX_DEBUG", "1")
+    with pytest.raises(ZeroDivisionError):
+        engine.scan_bytes("logs/a.gz", gzip.compress(b"x" * 10))
+
+
+def test_a_key_in_a_deleted_database_is_found_in_history(config, temp_git_repo: TempGitRepo) -> None:
+    import sqlite3
+    db = temp_git_repo.root / "app.db"
+    con = sqlite3.connect(db)
+    con.execute("create table s(k text)")
+    con.execute("insert into s values (?)", (_GH_MOCK,))
+    con.commit()
+    con.close()
+    temp_git_repo.stage("app.db")
+    temp_git_repo.git("commit", "-qm", "db")
+    temp_git_repo.git("rm", "-q", "app.db")
+    temp_git_repo.git("commit", "-qm", "remove")
+    found, _ = scan_history(temp_git_repo.root, CustomRulesEngine(config))
+    assert any(f.rule_id == "secret-github-token" and "app.db" in f.file_path for f in found)

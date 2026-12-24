@@ -11,6 +11,13 @@
 - **Words inside documents.** The text of Word, Excel, PowerPoint and LibreOffice files and the text on PDF pages is now checked, now and in old commits. Before, only their metadata (author, company, title) was read.
   - Size caps: 8 MB of words per document. A 900 MB Word bomb is read in 0.03 s.
   - 8,000 damaged documents: 0 crashes.
+- **More places a key hides:**
+  - Small binary files: a SQLite database, a pickle, a compiled program. Their readable text is checked for real key formats (first 16 MB); before, only home folders were looked for.
+  - `.bz2` and `.xz` compressed files, like `.gz`.
+  - Base64-encoded text, such as a CI variable holding a whole `.env` or a cloud service-account file.
+  - Keys written with escapes (`\u0067hp_…`, `&#103;hp_…`, `\x67hp_…`).
+  - Database and data files deleted in old commits.
+- **One file can no longer stop an audit.** An unexpected error while checking a file becomes a note on that file ("selfdox could not finish checking this file, please report it"), and the scan goes on. `SELFDOX_DEBUG=1` raises it instead.
 - Issue forms: Bug, Missed leak, False alarm and Idea. Blank issues go to a form, and security reports go to the private page.
 
 ### Fixed

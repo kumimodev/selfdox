@@ -240,6 +240,10 @@ def _scan_messages(
     return list(found.values())
 
 
+# Databases and data dumps: binary, so a text diff never shows the keys saved inside them.
+_DATA_FILE = re.compile(r"(?i)\.(?:db|sqlite3?|db3|realm|mdb|accdb|pkl|pickle|ldb|dat)$")
+
+
 def _scan_history_files(
     repo_root: Path, engine: CustomRulesEngine, revs: list[str], max_commits: int | None
 ) -> list[Finding]:
@@ -262,13 +266,13 @@ def _scan_history_files(
                 continue
             if engine.risky_files_enabled and check_file_name(path):
                 named[path] = sha
-            if engine.is_metadata_path(path) or is_archive_path(path):
+            if engine.is_metadata_path(path) or is_archive_path(path) or _DATA_FILE.search(path):
                 added[blob] = (sha, path)
-    if any(is_archive_path(path) for _, path in added.values()):
+    if any(is_archive_path(path) or _DATA_FILE.search(path) for _, path in added.values()):
         # An archive still in the tree is read there; history adds only the archives that were removed or changed.
         tree = subprocess.run(["git", "-C", str(repo_root), "ls-tree", "-r", "HEAD"], capture_output=True, check=False)
         current = {line.split()[2] for line in tree.stdout.decode("utf-8", "replace").splitlines() if len(line.split()) >= 3}
-        added = {b: v for b, v in added.items() if not (is_archive_path(v[1]) and b in current)}
+        added = {b: v for b, v in added.items() if not ((is_archive_path(v[1]) or _DATA_FILE.search(v[1])) and b in current)}
     findings: list[Finding] = []
     for path, commit in named.items():
         f = check_file_name(path)

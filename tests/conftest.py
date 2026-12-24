@@ -67,4 +67,5 @@ def isolated_machine(tmp_path_factory, monkeypatch) -> None:
     monkeypatch.setenv("HOME", home)
     monkeypatch.setenv("USERPROFILE", home)  # Windows reads the home folder from here
     monkeypatch.delenv("SELFDOX_PRIVATE_CONFIG", raising=False)
+    monkeypatch.setenv("SELFDOX_DEBUG", "1")  # a bug must fail the test, not turn into a note on one file
     monkeypatch.setattr(whoami, "quick_identity", lambda: whoami.Identity())

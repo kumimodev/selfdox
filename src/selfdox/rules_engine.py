@@ -7,11 +7,13 @@ always-available safety net.
 from __future__ import annotations
 
 import bisect
+import bz2
 import fnmatch
 import functools
 import gzip
 import io
 import ipaddress
+import lzma
 import math
 import os
 import re
@@ -62,7 +64,7 @@ _IPV6_RE = re.compile(
 
 _ULA_HINT_RE = re.compile(r"[fF][cCdD][0-9a-fA-F]{2}:")
 _KEY_BODY_RE = re.compile(r"[A-Za-z0-9+/]{40,}")
-_ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".whl", ".jar", ".gz")
+_ARCHIVE_EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".whl", ".jar", ".gz", ".bz2", ".xz")
 _DEFAULT_ARCHIVE_BYTES = 20 * 1_048_576  # archives up to this size are opened in every scan; --scan-archives lifts it
 _LARGE_ARCHIVE_BYTES = 200 * 1_048_576
 _MAX_UNPACKED_BYTES = 32 * 1_048_576  # per archive, whatever the headers claim: a zip bomb stops here
@@ -207,6 +209,21 @@ _K8S_SECRET = re.compile(r"(?m)^kind:\s*[\"']?Secret[\"']?\s*$")
 _K8S_DATA_LINE = re.compile(r"^\s+([\w.-]+):\s+[\"']?([A-Za-z0-9+/]{8,}={0,2})[\"']?\s*$")
 
 
+# A long base64 value standing alone: at least 40 characters, so short ids and words never decode by accident.
+_B64_BLOB = re.compile(r"(?<![A-Za-z0-9+/=_.-])([A-Za-z0-9+/]{40,}={0,2})(?![A-Za-z0-9+/=_.-])")
+_DECODED_RULES = tuple(r for r in SECRET_RULES if not r.generic and r.rule_id != "secret-private-key-encoded")
+_ESCAPE = re.compile(r"\\u00([2-7][0-9a-fA-F])|\\x([2-7][0-9a-fA-F])|&#(?:x([2-7][0-9a-fA-F])|(3[2-9]|[4-9]\d|1[01]\d|12[0-6]));")
+
+
+def _unescape(m: re.Match[str]) -> str:
+    hexed = m.group(1) or m.group(2) or m.group(3)
+    return chr(int(hexed, 16)) if hexed else chr(int(m.group(4)))
+
+
+_BINARY_KEY_BYTES = 16 * 1_048_576  # a database or a program: keys are read from its first 16 MB
+_PRINTABLE = bytes(range(0x20, 0x7f))
+_ASCII_RUN = re.compile(rb"[\x20-\x7e]{20,}")  # readable text inside a binary file; keys are at least 20 characters
+_UTF16_RUN = re.compile(rb"(?:[\x20-\x7e]\x00){20,}")  # the same, as Windows programs store it
 _BUILD_OUTPUT = re.compile(r"(?:^|/)(?:dist|build|target)/")
 _GENERIC_IDS = frozenset(r.rule_id for r in SECRET_RULES if r.generic)
 _LARGE_TEXT_BYTES = 64 * 1_048_576
@@ -534,6 +551,25 @@ def _users_created(text: str) -> set[str]:
     return names
 
 
+def _never_crash(method):  # type: ignore[no-untyped-def]
+    """One file must never stop a whole audit: an unexpected error while checking it becomes a note on that file, and
+    the scan goes on. SELFDOX_DEBUG=1 raises it instead."""
+    @functools.wraps(method)
+    def guarded(self, rel_path, *args, **kwargs):  # type: ignore[no-untyped-def]
+        try:
+            return method(self, rel_path, *args, **kwargs)
+        except (KeyboardInterrupt, MemoryError):
+            raise
+        except Exception as exc:  # noqa: BLE001 - reported to the user, never silent
+            if os.environ.get("SELFDOX_DEBUG"):
+                raise
+            note = Finding(checker="selfdox", rule_id="scan-error", severity="info", file_path=str(rel_path), line_number=1,
+                           message=f"selfdox could not finish checking this file ({type(exc).__name__}). "
+                                   "Please report it: github.com/kumimodev/selfdox/issues", snippet="")
+            return ([note], 0) if method.__name__ == "scan_text" else ([note], 0, False)
+    return guarded
+
+
 class CustomRulesEngine:
     """Executes multi-brand separation and homelab IP/tailnet/path leak rules."""
 
@@ -673,6 +709,7 @@ class CustomRulesEngine:
                 return key
         return None
 
+    @_never_crash
     def scan_text(self, rel_path: str, text: str, *, brands: bool = True, code: bool = True) -> tuple[list[Finding], int]:
         """Scan decoded text content and return (findings, suppressed_count)."""
         findings: list[Finding] = []
@@ -828,6 +865,10 @@ class CustomRulesEngine:
                     f.snippet = redact(f.snippet)
         if self.secrets_enabled and "Secret" in text and _K8S_SECRET.search(text[:50_000]):
             findings = self._decoded_secret_values(rel_path, lines, findings, matches_any_glob(rel_path, self.test_globs))
+        elif self.secrets_enabled and _B64_BLOB.search(text):
+            findings += self._decoded_blobs(rel_path, lines, findings)
+        if self.secrets_enabled and ("\\u00" in text or "&#" in text or "\\x" in text):
+            findings += self._unescaped_keys(rel_path, lines, findings)
 
         if findings and rel_path.endswith(".rs") and "#[cfg(test)]" in text:
             _soften_inline_tests(findings, lines)
@@ -881,7 +922,24 @@ class CustomRulesEngine:
         return findings, suppressed
 
     def _scan_binary(self, rel_path: str, raw: bytes) -> list[Finding]:
-        """Compilers bake source paths into programs, so look for home folders in binaries too."""
+        """Real key formats in the readable runs of a binary file (a SQLite database, a pickle, a compiled program),
+        and home folders, which compilers bake into programs."""
+        return self._binary_keys(rel_path, raw) + self._binary_paths(rel_path, raw)
+
+    def _binary_keys(self, rel_path: str, raw: bytes) -> list[Finding]:
+        raw = raw[:_BINARY_KEY_BYTES]
+        if len(raw) - len(raw.translate(None, _PRINTABLE)) < 20:
+            return []  # one fast pass: too few readable bytes for any key (a file of zeros, a packed image)
+        runs = [m.group(0).decode("ascii") for m in _ASCII_RUN.finditer(raw)]
+        runs += [m.group(0).decode("utf-16-le") for m in _UTF16_RUN.finditer(raw)] if b"\x00" in raw else []
+        found = self._scan_large_text(rel_path, "\n".join(runs)) if runs else []
+        for f in found:
+            f.line_number = 1
+            f.snippet = f"inside a binary file: {f.snippet}"
+            f.metadata["binary"] = True
+        return found
+
+    def _binary_paths(self, rel_path: str, raw: bytes) -> list[Finding]:
         if not self.homelab_enabled or not (b"/home/" in raw or b"/Users/" in raw or b"\\Users\\" in raw):
             return []
         text = raw.decode("latin-1")
@@ -976,7 +1034,72 @@ class CustomRulesEngine:
                 line_number=line_num, column=column + 1, message=f"{hit.rule.name}: {mask(hit.value)}",
                 snippet=redact(excerpt(line, column)), metadata={"fingerprint": fingerprint(hit.value), "large_file": True},
             ))
+        if findings and matches_any_glob(rel_path, self.test_globs):
+            for f in findings:  # test fixtures: same as in text files
+                f.severity = "info" if f.severity != "error" else f.severity
         return findings
+
+    def _unescaped_keys(self, rel_path: str, lines: list[str], findings: list[Finding]) -> list[Finding]:
+        """A key written with escapes (\\u0067hp_…, &#103;hp_…, \\x67hp_…), as JSON encoders, HTML templates and
+        string dumps do: the same key once the escapes are read."""
+        known = {f.metadata.get("fingerprint") for f in findings}
+        extra: list[Finding] = []
+        for line_num, line in enumerate(lines, start=1):
+            if len(line) > 200_000 or not _ESCAPE.search(line):
+                continue
+            plain = _ESCAPE.sub(_unescape, line)
+            for hit in find_secrets(plain, _DECODED_RULES):
+                fp = fingerprint(hit.value)
+                if fp in known or hit.value in line or self._is_line_suppressed(line, hit.rule.rule_id):
+                    continue  # already found as written
+                known.add(fp)
+                extra.append(Finding(
+                    checker="secrets", rule_id=hit.rule.rule_id, severity=hit.rule.severity, file_path=rel_path,
+                    line_number=line_num, column=1, message=f"{hit.rule.name} (written with escapes): {mask(hit.value)}",
+                    snippet=redact(f"written with escapes: {mask(hit.value)}"),
+                    metadata={"fingerprint": fp, "decoded": True},
+                ))
+        return extra
+
+    def _decoded_blobs(self, rel_path: str, lines: list[str], findings: list[Finding]) -> list[Finding]:
+        """A long base64 value that decodes to text (a CI variable holding a whole .env or a cloud service-account
+        file) is checked for real key formats. Pictures, hashes and other bytes decode to no text and are skipped."""
+        known = {f.metadata.get("fingerprint") for f in findings}
+        in_tests = matches_any_glob(rel_path, self.test_globs)
+        extra: list[Finding] = []
+        decoded = 0
+        for line_num, line in enumerate(lines, start=1):
+            if len(line) > 200_000 or decoded >= 200 or not _B64_BLOB.search(line):
+                continue
+            for m in _B64_BLOB.finditer(line):
+                if decoded >= 200 or self._is_line_suppressed(line, "secret"):
+                    break
+                plain = _b64_text(m.group(1)[:400_000])
+                if plain is None:
+                    continue
+                decoded += 1
+                for sub in plain.replace("\\n", "\n").split("\n")[:2000]:
+                    for hit in find_secrets(sub, _DECODED_RULES):
+                        value = hit.value
+                        if hit.rule.rule_id == "secret-private-key":
+                            if "PRIVATE KEY" not in sub or len(plain) < 200:
+                                continue
+                        fp = fingerprint(value)
+                        if fp in known:
+                            continue
+                        known.add(fp)
+                        severity = hit.rule.severity
+                        if in_tests and hit.rule.rule_id != "secret-private-key":
+                            severity = "info" if severity != "error" else severity
+                        name = line[max(0, m.start() - 60):m.start()].rstrip(" =:\"'").rsplit(None, 1)[-1:] or ["value"]
+                        extra.append(Finding(
+                            checker="secrets", rule_id=hit.rule.rule_id, severity=severity, file_path=rel_path,
+                            line_number=line_num, column=m.start(1) + 1,
+                            message=f"{hit.rule.name} (base64-encoded): {mask(value)}",
+                            snippet=redact(f"{name[0][-40:]}: base64 of {mask(value)}"),
+                            metadata={"fingerprint": fp, "decoded": True},
+                        ))
+        return extra
 
     def _decoded_secret_values(self, rel_path: str, lines: list[str], findings: list[Finding],
                                in_tests: bool) -> list[Finding]:
@@ -1056,6 +1179,7 @@ class CustomRulesEngine:
                 )
         return list(found.values())
 
+    @_never_crash
     def scan_file(
         self,
         abs_path: Path,
@@ -1089,6 +1213,7 @@ class CustomRulesEngine:
             return [], 0, True
         return self.scan_bytes(rel_path, raw, scan_binaries=scan_binaries)
 
+    @_never_crash
     def scan_bytes(
         self, rel_path: str, raw: bytes, *, scan_binaries: bool = False
     ) -> tuple[list[Finding], int, bool]:
@@ -1194,11 +1319,14 @@ class CustomRulesEngine:
                             visit(info.filename, data)
                 return findings, suppressed, False
             stream.seek(0)
-            if raw[:2] == b"\x1f\x8b" and not rel_path.lower().endswith((".tar.gz", ".tgz")):
-                with gzip.GzipFile(fileobj=stream) as gz:  # one compressed file: dump.sql.gz, access.log.gz
-                    data = read_capped(gz)
+            single = {b"\x1f\x8b": (lambda f: gzip.GzipFile(fileobj=f), ".gz"), b"BZh": (bz2.BZ2File, ".bz2"), b"\xfd7zXZ": (lzma.LZMAFile, ".xz")}
+            opener = next((v for k, v in single.items() if raw.startswith(k)), None)
+            if opener and not rel_path.lower().endswith((".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")):
+                with opener[0](stream) as one:  # one compressed file: dump.sql.gz, access.log.bz2, backup.sql.xz
+                    data = read_capped(one)
                 if data is not None:
-                    inner = rel_path.rsplit("!/", 1)[-1].rsplit("/", 1)[-1][:-3] or "file"
+                    name = rel_path.rsplit("!/", 1)[-1].rsplit("/", 1)[-1]
+                    inner = (name[:-len(opener[1])] if name.lower().endswith(opener[1]) else name) or "file"
                     visit(inner, data)
                     # The compressed file's own name was already judged: dump.sql.gz, not again as dump.sql.
                     findings[:] = [f for f in findings if f.checker != "risky-files"]
@@ -1217,7 +1345,7 @@ class CustomRulesEngine:
                         visit(member.name, data)
                 return findings, suppressed, False
         except (OSError, EOFError, zipfile.BadZipFile, zipfile.LargeZipFile, tarfile.TarError, NotImplementedError,
-                RuntimeError, ValueError):
+                RuntimeError, ValueError, lzma.LZMAError):
             return findings, suppressed, not findings
 
     def _brand_names_with_words(self, keys: list[str], words: dict[str, str]) -> str:
