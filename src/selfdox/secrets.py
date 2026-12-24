@@ -95,7 +95,8 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        severity="warning", generic=True),
     _r("secret-generic-assignment", "Hard-coded credential",
        "password passwd secret token api_key apikey api-key",
-       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}[\"']?\s*(?::|=|:=|=>)\s*[\"']([^\s\"'<>]{12,200})[\"']",
+       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'])?\s*(?::|=|:=|=>)\s*\\?[\"']"
+       r"((?:[^\s\"'<>\\]|\\(?![\"'])){12,200})\\?[\"']",
        severity="warning", generic=True),
 )
 

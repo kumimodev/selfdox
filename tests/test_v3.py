@@ -1106,3 +1106,19 @@ def test_project_container_network_is_quiet_in_its_docs_but_a_lan_is_not(config)
     found = engine.scan_text("docker-compose.yml", lan)[0] + engine.scan_text("README.md", "pihole at 192.168.34.53")[0]
     _soften_container_subnets(found)
     assert "192.168.34.53" in {f.metadata.get("matched") for f in found if f.severity != "info"}
+
+
+@pytest.mark.parametrize("path,line", [
+    ("analysis.ipynb", '    "api_key = \\"' + _long_mock(40) + '\\"\\n",'),
+    ("settings.json", '{"cmd": "{\\"api_key\\": \\"' + _long_mock(40) + '\\"}"}'),
+])
+def test_key_written_with_escaped_quotes_is_found_and_masked(engine, path: str, line: str) -> None:
+    findings, _ = engine.scan_text(path, line)  # benign unit-test mock values
+    assert rules(findings).get("secret-generic-assignment") == "warning"
+    assert all(_long_mock(40)[4:16] not in f.snippet for f in findings)
+
+
+def test_hosted_notebook_users_are_not_people(engine) -> None:
+    trace = "File /home/jupyterlab/conda/lib/python3.6/site-packages/decorator.py"
+    assert "homelab-local-path" not in _loud(engine.scan_text("lab.ipynb", trace)[0])
+    assert "homelab-local-path" in _loud(engine.scan_text("lab.ipynb", trace.replace("jupyterlab", "mquill"))[0])

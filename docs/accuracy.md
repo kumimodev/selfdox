@@ -2,9 +2,9 @@
 
 Last measured: 24 Dec 2026, on selfdox 3.2.1 with the fixes since.
 
-**96% of the warnings selfdox gives are real**, measured on 6,745 warnings and blocks from 409 repositories, each
-checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96% and 78% in five fresh sets,
-before fixing what they showed. The planted-leak test finds all 29 of its leaks.
+**96% of the warnings selfdox gives are real**, measured on 7,090 warnings and blocks from 439 repositories, each
+checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96%, 78% and 97% in six fresh
+sets, before fixing what they showed. The planted-leak test finds all 29 of its leaks.
 
 ## What counts
 
@@ -29,7 +29,8 @@ before fixing what they showed. The planted-leak test finds all 29 of its leaks.
 | Small public projects, set E (with history) | 56 | 1,465 | 97% | **99%** |
 | Small public projects, set F (with history) | 60 | 2,379 | 96% | **97%** |
 | Small public projects, set G (with history) | 60 | 488 | 78% | **94%** |
-| **All** | **409** | **6,745** | | **96%** |
+| Notebook projects, set H (with history) | 30 | 345 | 97% | **97%** |
+| **All** | **439** | **7,090** | | **96%** |
 
 - The fixes were made by looking at these sets, so the "now" column flatters.
 - The fair test is the first count on a fresh set, before any change was made from it.
@@ -53,6 +54,10 @@ before fixing what they showed. The planted-leak test finds all 29 of its leaks.
     escapes (`Contrase\u00f1a`), seed scripts that print the test accounts they create, and logs of a token's length.
     All 4 blocks left are real. It also found a masking bug, fixed in the same round: a key longer than about 110
     characters could be printed in full when its report line was cut.
+  - Set H: 96.8% real: 30 Jupyter notebook projects (machine learning, data analysis, LLM experiments). Nearly all
+    of its warnings are home folders in notebook output, which name the person. All 3 blocks are real. What is still
+    wrong: authors of downloaded books and papers kept for a search index, and one hosted service's user
+    (`/home/jupyterlab`, fixed).
 - Most of what is still wrong is addresses built into apps (a VPN app's own internal addresses), fake data in demo
   pages, and docs that suggest a network for everyone. selfdox cannot tell these from a person's own settings without
   missing real leaks, so they stay warnings.
