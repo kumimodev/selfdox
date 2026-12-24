@@ -160,6 +160,7 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-age-key` | blocks | age private key |
 | `secret-url-credentials` | warns | Password inside a URL |
 | `secret-generic-assignment` | warns | Hard-coded credential |
+| `secret-generic-assignment` | warns | Hard-coded credential (label in another language) |
 | `secret-generic-assignment` | warns | Hard-coded credential in a settings file |
 
 ## Files that should not be published

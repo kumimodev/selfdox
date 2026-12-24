@@ -2,7 +2,20 @@
 
 ## Unreleased
 
+### Added
+- **Keys and passwords labelled in other languages.**
+  - Labels: Chinese (密码, 密钥, 口令, 令牌, simplified and traditional), Japanese (パスワード), Korean (비밀번호), and about 20 more languages (contraseña, Passwort, mot de passe, kata laluan…).
+  - Layouts: settings files, code, and Chinese, Japanese and Korean sentences (`默认密码是…`). The value must be written in ASCII, so a placeholder written in the language itself stays quiet.
+  - Before this, 0 of 168 such test cases were found (gitleaks finds none either).
+- **Full-width punctuation.** `：` `＝` and the quotes “ ” 「 」 『 』 now count as `:` `=` and quotes, for English labels too.
+- **Words inside documents.** The text of Word, Excel, PowerPoint and LibreOffice files and the text on PDF pages is now checked, now and in old commits. Before, only their metadata (author, company, title) was read.
+  - Size caps: 8 MB of words per document. A 900 MB Word bomb is read in 0.03 s.
+  - 8,000 damaged documents: 0 crashes.
+- Issue forms: Bug, Missed leak, False alarm and Idea. Blank issues go to a form, and security reports go to the private page.
+
 ### Fixed
+- A key typed straight after Chinese, Japanese or Korean text (`我的密钥是ghp_…`) was missed. Python counts those characters as letters, so the edge of the key was not seen. Key formats now use ASCII edges.
+- A setting that names a value in code (`process.env.DB_PASS1`, `"string.quoted.double"` in syntax highlighters) is no longer taken for a password.
 - Keys in big or built files are found. A key inside a minified bundle written as one line of more than a million characters, in a text file over the 5 MB size limit (read up to 64 MB), or in a removed bundle whose line was longer than 20,000 characters in history, was skipped. These are now read in overlapping windows for real key formats only, so the cost stays linear: a 4.8 MB one-line bundle and an 8 MB bundle take about 3 s together.
 - Committed build output (`dist/`, `build/`, `target/`) is checked for real key formats, which is how a key baked into a published web app leaks. Everything else in those folders stays skipped, and a folder you exclude yourself stays out.
 - Awkward repositories were run through every command (audit, scan, fix, doctor, report): an empty repository, a plain folder, a shallow clone, a detached HEAD, a bare repository, submodules, worktrees, file names with new lines, spaces and emoji, symlink loops, links to home folders, unreadable files, non-UTF-8 commit messages, a Git LFS pointer, a 30 MB binary, 3,000 files and a 5 MB line. None crashed; unreadable files are still checked through history.

@@ -1,0 +1,43 @@
+name: False alarm
+description: selfdox flagged something harmless
+labels: [false-alarm]
+body:
+  - type: markdown
+    attributes:
+      value: "**Issues are public.** Replace your real details with invented ones. False alarms are the most useful reports we get."
+  - type: textarea
+    id: line
+    attributes:
+      label: The line that was flagged
+      render: text
+    validations: {required: true}
+  - type: input
+    id: rule
+    attributes:
+      label: Rule name
+      description: Shown next to the finding, or as `rule_id` in `--json`.
+      placeholder: homelab-lan-ip
+    validations: {required: true}
+  - type: input
+    id: file
+    attributes:
+      label: File name or type
+      placeholder: docs/setup.md
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is harmless
+      placeholder: It is the default address from the router's manual, not my network.
+  - type: input
+    id: version
+    attributes:
+      label: selfdox version
+      description: "Run `selfdox --version`."
+    validations: {required: true}
+  - type: checkboxes
+    id: invented
+    attributes:
+      label: Before you send
+      options:
+        - label: Everything above uses invented details.
+          required: true

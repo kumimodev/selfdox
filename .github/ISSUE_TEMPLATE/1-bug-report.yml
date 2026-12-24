@@ -1,0 +1,71 @@
+name: Bug
+description: selfdox crashed, hung, gave a wrong result, or a command did not do what the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Before you paste anything, replace real keys, names, emails, paths and addresses with invented ones.
+        `selfdox` output is already masked, but file paths and machine names in it are yours.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+      placeholder: "`selfdox audit .` stopped with a traceback after scanning history. I expected a report."
+    validations: {required: true}
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: selfdox audit . --json
+    validations: {required: true}
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error
+      description: The end of the output is usually enough. Change your home folder, user name and machine name first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: selfdox version
+      description: "Run `selfdox --version`."
+      placeholder: selfdox 3.2.3
+    validations: {required: true}
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options:
+        - pip / uv / pipx from GitHub
+        - GitHub Action
+        - Commit or push hook
+        - From a clone of this repo
+        - Other
+    validations: {required: true}
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [Linux, macOS, Windows, Windows (WSL), Other]
+    validations: {required: true}
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.12"
+  - type: checkboxes
+    id: tools
+    attributes:
+      label: Also installed
+      options:
+        - label: gitleaks
+        - label: TruffleHog
+  - type: checkboxes
+    id: invented
+    attributes:
+      label: Before you send
+      options:
+        - label: Everything above uses invented details, not my real keys, paths or names.
+          required: true

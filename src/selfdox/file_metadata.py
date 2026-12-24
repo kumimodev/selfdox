@@ -303,13 +303,16 @@ def _png_text(raw: bytes) -> dict[str, str]:
 
 
 def embedded_text(rel_path: str, raw: bytes) -> str:
-    """Words saved inside a picture (PNG text, JPEG comments), to be checked like any other text."""
+    """Words saved inside a picture (PNG text, JPEG comments) or a document (its pages, cells and slides), to be
+    checked like any other text."""
     low = rel_path.lower()
     try:
         if low.endswith(".png"):
             return "\n".join(f"{k}: {v}" for k, v in _png_text(raw).items() if k not in ("author", "artist"))
         if low.endswith(".pdf"):
-            return "\n".join(f"{k}: {v}" for k, v in _pdf_info(raw).items())
+            return "\n".join([*(f"{k}: {v}" for k, v in _pdf_info(raw).items()), _pdf_text(raw)])
+        if low.endswith(OFFICE_EXTENSIONS):
+            return _office_text(raw)
         if low.endswith((".jpg", ".jpeg")):
             comments, pos = [], 2
             while pos + 4 <= len(raw) and raw[pos] == 0xFF and len(comments) < 16:
@@ -320,9 +323,90 @@ def embedded_text(rel_path: str, raw: bytes) -> str:
                     comments.append(raw[pos + 4:pos + 2 + size].decode("utf-8", "replace"))
                 pos += 2 + size
             return "\n".join(comments)
-    except (IndexError, ValueError):
+    except (IndexError, ValueError, zipfile.BadZipFile, zlib.error, NotImplementedError, OSError, EOFError, RuntimeError):
         return ""
     return ""
+
+
+
+_DOC_TEXT_BYTES = 8 * 1_048_576  # words read from one document, all parts together
+_OFFICE_PARTS = re.compile(r"^(?:word/(?:document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml|xl/sharedStrings\.xml"
+                           r"|xl/worksheets/sheet\d+\.xml|ppt/(?:slides/slide|notesSlides/notesSlide)\d+\.xml|content\.xml)$")
+_PARAGRAPH_END = re.compile(r"</(?:w:p|a:p|si|row|text:p|text:h)>|<(?:w:br|w:tab|a:br|text:tab|text:line-break)\b[^>]*/>")
+_CELL_END = re.compile(r"</(?:c|table:table-cell)>")
+_TAG = re.compile(r"<[^<>]{0,2000}>")
+
+
+def _office_text(raw: bytes) -> str:
+    """The words in a Word, Excel, PowerPoint or LibreOffice file: paragraphs, cells, slides, notes and comments."""
+    out: list[str] = []
+    left = _DOC_TEXT_BYTES
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        for info in zf.infolist():
+            if left <= 0 or not _OFFICE_PARTS.match(info.filename) or info.flag_bits & 0x1:
+                continue
+            with zf.open(info) as stream:
+                xml = stream.read(left + 1)[:left].decode("utf-8", "ignore")  # never trust the declared size
+            left -= len(xml)
+            if info.filename.startswith("xl/worksheets/"):
+                xml = re.sub(r"<v>[^<]*</v>", "", xml)  # numbers and shared-string indexes, not words
+            xml = _CELL_END.sub("\t", _PARAGRAPH_END.sub("\n", xml))
+            out.append(html.unescape(_TAG.sub("", xml)))
+    return "\n".join(out)
+
+
+_PDF_STREAM = re.compile(rb"<<((?:[^<>]|<<[^<>]*>>|<[^<>]*>){0,2000}?)>>\s*stream\r?\n")
+# Lengths are capped: page strings are short, and an unclosed bracket must not send the search to the end of the page.
+_PDF_TEXT_OP = re.compile(rb"\[((?:\\.|[^\\\[\]]){0,20000})\]\s*TJ|\(((?:\\.|[^\\()]|\((?:\\.|[^\\()]){0,10000}\)){0,10000})\)"
+                          rb"\s*(?:Tj|'|\")|(T\*|ET|Td|TD)")
+_PDF_STRING = re.compile(rb"\(((?:\\.|[^\\()]|\((?:\\.|[^\\()]){0,10000}\)){0,10000})\)")
+_PDF_ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f"}
+
+
+def _pdf_literal(s: bytes) -> str:
+    s = re.sub(rb"\\([0-7]{1,3})", lambda m: bytes([int(m.group(1), 8) & 0xFF]), s)
+    s = re.sub(rb"\\(.)", lambda m: _PDF_ESCAPES.get(m.group(1), m.group(1)), s, flags=re.S)
+    if s.startswith(b"\xfe\xff"):
+        return s[2:].decode("utf-16-be", "ignore")
+    return s.decode("latin-1")
+
+
+def _pdf_text(raw: bytes) -> str:
+    """Text drawn on the pages of a PDF, from its plain and Flate-compressed content streams. Text in embedded fonts
+    with private encodings (most CJK PDFs, some exporters) cannot be read without the font, and is skipped."""
+    out: list[str] = []
+    left = _DOC_TEXT_BYTES
+    for m in _PDF_STREAM.finditer(raw):
+        if left <= 0:
+            break
+        head = m.group(1)
+        end = raw.find(b"endstream", m.end())
+        if end < 0:
+            break
+        body = raw[m.end():end]
+        if b"/Filter" in head:
+            if not re.search(rb"/Filter\s*(?:/FlateDecode|\[\s*/FlateDecode\s*\])", head):
+                continue  # images (DCT, JPX) and other encodings: no words
+            try:
+                d = zlib.decompressobj()
+                body = d.decompress(body, left + 1)  # capped: a compression bomb stops here
+            except zlib.error:
+                continue
+        if b"BT" not in body:
+            continue
+        line: list[str] = []
+        for op in _PDF_TEXT_OP.finditer(body):
+            if op.group(1) is not None:
+                line.append("".join(_pdf_literal(s.group(1)) for s in _PDF_STRING.finditer(op.group(1))))
+            elif op.group(2) is not None:
+                line.append(_pdf_literal(op.group(2)))
+            elif line:
+                out.append("".join(line))
+                line = []
+        if line:
+            out.append("".join(line))
+        left -= len(body)
+    return "\n".join(out)
 
 
 def _office_company(raw: bytes) -> str | None:

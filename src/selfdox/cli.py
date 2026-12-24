@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import difflib
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -682,6 +683,14 @@ _COMMANDS = ("audit", "apart", "fix", "package", "scan", "init", "install-hook",
              "gate", "audit-log", "hook", "version")
 
 
+
+def _tilde(path: object) -> str:
+    """A path with the home folder written as ~, so pasted output does not name the user."""
+    text, home = str(path), str(Path.home())
+    if home not in ("", "/") and (text == home or text.startswith(home + os.sep)):
+        return "~" + text[len(home):]
+    return text
+
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -731,14 +740,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ConfigError as exc:
             print(f"Config error: {exc}", file=sys.stderr)
             return int(ExitCode.TOOL_ERROR)
-        tools = check_oss_environment(cfg)
+        tools = [{**t, "path": _tilde(t["path"]) if t.get("path") else t.get("path")} for t in check_oss_environment(cfg)]
         if args.as_json:
             print(
                 json.dumps(
                     {
                         "version": __version__,
-                        "config_path": cfg.source_path,
-                        "overlay_paths": cfg.overlay_paths,
+                        "config_path": _tilde(cfg.source_path) if cfg.source_path else None,
+                        "overlay_paths": [_tilde(p) for p in cfg.overlay_paths],
                         "rules_fingerprint": cfg.rules_fingerprint(),
                         "oss_tools": tools,
                     },
@@ -746,10 +755,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             )
         else:
+            # People paste this into bug reports: the home folder (and so the user name) is shown as ~.
             print(f"selfdox {__version__}")
-            print(f"Config: {cfg.source_path or '(built-in defaults)'}")
+            print(f"Config: {_tilde(cfg.source_path) if cfg.source_path else '(built-in defaults)'}")
             for ov in cfg.overlay_paths:
-                print(f"Overlay: {ov}")
+                print(f"Overlay: {_tilde(ov)}")
             print(f"Rules fingerprint: {cfg.rules_fingerprint()}")
             print("OSS Tools:")
             for t in tools:

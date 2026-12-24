@@ -33,8 +33,24 @@ class SecretMatch:
     end: int
 
 
-def _r(rule_id: str, name: str, keywords: str, pattern: str, **kw: object) -> SecretRule:
-    return SecretRule(rule_id, name, tuple(keywords.split()), re.compile(pattern), **kw)  # type: ignore[arg-type]
+def _r(rule_id: str, name: str, keywords: str, pattern: str, *, unicode: bool = False, **kw: object) -> SecretRule:
+    # Keys are ASCII, so word edges are ASCII too: Chinese text runs into a key without a space ("密钥是ghp_…"),
+    # and with Unicode edges "是" counts as a letter, so \b found no edge there.
+    return SecretRule(rule_id, name, tuple(keywords.split()),  # type: ignore[arg-type]
+                      re.compile(pattern, 0 if unicode else re.ASCII), **kw)
+
+
+# Words for "password", "secret key" and "token" in other languages. Chinese, Japanese and Korean labels are often
+# glued to other words (数据库密码, API密钥); the others stand alone. Words that also mean everyday things are left out
+# (Russian "ключ" = key, Italian "parola" = word).
+_CJK_LABELS = ("密码", "密碼", "口令", "密钥", "密鑰", "秘钥", "秘鑰", "私钥", "私鑰", "令牌", "凭证", "憑證", "授权码", "授權碼",
+               "パスワード", "暗証番号", "秘密鍵", "トークン", "비밀번호", "비밀키", "토큰")
+_LATIN_LABELS = ("пароль", "токен", "contraseña", "contrasena", "senha", "passwort", "kennwort", r"mot[ _-]?de[ _-]?passe",
+                 "wachtwoord", "hasło", "haslo", "şifre", "sifre", r"kata[ _-]?laluan", r"kata[ _-]?sandi", r"mật[ _-]?khẩu",
+                 r"mat[ _-]?khau", "รหัสผ่าน", "parolă", "lösenord", "losenord", "salasana", "adgangskode", "passord",
+                 "heslo", "jelszó", "jelszo", "κωδικός", "סיסמה", "كلمة المرور", "पासवर्ड")
+# The quick pre-check uses the last word of each phrase: "passe", not "mot" (in "format").
+_OTHER_LANGUAGE_LABELS = (*_CJK_LABELS, *(re.sub(r"\[ _-\]\?", " ", w).split()[-1] for w in _LATIN_LABELS))
 
 
 # Keys printed in tool and library docs (Hardhat/Anvil's first test accounts, the web3 docs example): public, worthless.
@@ -194,18 +210,28 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        severity="warning", generic=True),
     _r("secret-generic-assignment", "Hard-coded credential",
        "password passwd secret token api_key apikey api-key",
-       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'])?\]?\s*(?::|=|:=|=>)\s*\\?[\"']"
-       r"((?:[^\s\"'<>\\]|\\(?![\"'])){12,200})\\?[\"']",
+       r"(?i)(?:password|passwd|secret|token|api[_-]?key)[a-z0-9_]{0,20}(?:\\?[\"'＂”」』])?\]?\s*(?::|=|:=|=>|：|＝)\s*"
+       r"\\?[\"'＂“「『]((?:[^\s\"'<>\\＂“”「」『』]|\\(?![\"'])){12,200})\\?[\"'＂”」』]",
        severity="warning", generic=True),
+    # The same in other languages (密码：…, パスワード=…, contraseña: …), quoted or not, with full-width punctuation and,
+    # in Chinese, Japanese and Korean, "is" (密码是…). The value must be ASCII: secrets are, and so a placeholder
+    # written in the language itself (请输入你的密码) never matches, and the value ends where the sentence goes on.
+    _r("secret-generic-assignment", "Hard-coded credential (label in another language)",
+       " ".join(_OTHER_LANGUAGE_LABELS),
+       r"(?i)(?:(?:" + "|".join(_CJK_LABELS) + r")[\w-]{0,12}?(?:[\"'＂”」』])?\s*(?:[:=：＝]|:=|=>|是|为|為|は|는|은|이|(?=[「『“]))"
+       r"|(?<![^\W\d_])(?:" + "|".join(_LATIN_LABELS) + r")(?![^\W\d_])[\w-]{0,20}?(?:[\"'＂”」』])?\s*(?:[:=：＝]|:=|=>))"
+       r"\s*[\"'＂“「『]?([!#-&(-+\-./0-:=?-\[\]^_a-z{-~]{12,200})(?![!#-&(-+\-./0-:=?-\[\]^_a-z{-~])",
+       severity="warning", generic=True, unicode=True),
     # The same, written without quotes, as .env files, shell exports, YAML and compose files do. Only those files
     # use it (see UNQUOTED_RULE): in program code a bare name after "=" is another variable.
     _r("secret-generic-assignment", "Hard-coded credential in a settings file",
        "password passwd secret token api_key apikey api-key",
        r"(?im)(?:^|[\s;])(?:export\s+)?[A-Za-z0-9_.-]*(?:password|passwd|secret(?:[_.-]?key)?|token|api[_.-]?key)"
-       r"\s*[=:]\s*([^\s\"'`#<>,;]{12,200})(?=\s|$)",
+       r"\s*[=:：＝]\s*([^\s\"'`#<>,;]{12,200})(?=\s|$)",
        severity="warning", generic=True),
 )
 UNQUOTED_RULE = SECRET_RULES[-1]
+_OTHER_LANGUAGE_RULE = next(r for r in SECRET_RULES if r.name.endswith("(label in another language)"))
 
 _PLACEHOLDER_RE = re.compile(
     r"(?i)example|placeholder|changeme|change[-_]?me|your[-_]|dummy|sample|redacted|replace|insert|"
@@ -247,6 +273,10 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         return False  # a variable, a template, or the hashed form wpa_passphrase writes
     if not rule.generic:
         return True
+    if rule is _OTHER_LANGUAGE_RULE and "/" in value and not value.startswith("/"):
+        value = value.rsplit("/", 1)[1]  # 账号/密码：admin/… is a login pair: judge the password part
+        if len(value) < 12 or _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
+            return False
     has_letter = any(c.isalpha() for c in value)
     has_digit = any(c.isdigit() for c in value)
     if not (has_letter and has_digit):
@@ -266,6 +296,8 @@ def _plausible(rule: SecretRule, value: str) -> bool:
     # Dotted identifiers, URLs, paths and plain slugs are config references, not credentials.
     if re.match(r"(?i)^(?:https?:|/|\./|[a-z_]+\.[a-z_.]+$)", value) or re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", value):
         return False  # a URL, a path, a dotted name, or the name of another variable (HIVE_E2E_TIMEOUT_MS)
+    if re.fullmatch(r"[A-Za-z_$][\w$]{0,31}(?:\.[A-Za-z_$][\w$]{0,31}){2,}", value) and not value.startswith("eyJ"):
+        return False  # process.env.DB_PASS1, settings.auth.Secret2: a reference in code, not the value
     if re.match(r"(?i)^[a-z]+(?:[-_][a-z0-9]{1,15})+$", value) and not (
             re.search(r"[-_]\d+(?:[-_]|$)", value) and re.search(r"[A-Z]", value) and re.search(r"[a-z]", value)):
         return False  # "client-RS256-tokens" is a slug; "plum-Orchard-88-lantern" (words, a capital, a number) is a passphrase

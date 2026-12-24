@@ -1,0 +1,61 @@
+name: Missed leak
+description: selfdox did not catch a key, password or personal detail it should have
+labels: [missed-leak]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste the real leak.** Write an invented one in the same shape: same file type, same label, same layout,
+        same length, with the characters changed. If you already pasted a real key anywhere public, revoke it first.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What was missed
+      options:
+        - A key or token
+        - A password
+        - Personal details (name, phone, address, ID number, birth date)
+        - Home folder, machine name or user name
+        - Network address or host name
+        - Data hidden in a photo, PDF or document
+        - A link between two of my accounts or projects
+        - Something else
+    validations: {required: true}
+  - type: textarea
+    id: example
+    attributes:
+      label: Invented example in the same shape
+      description: Keep the surrounding text (the label, colon or quotes), because that is often why it was missed.
+      placeholder: |
+        数据库密码：AbCdEf-example-123
+      render: text
+    validations: {required: true}
+  - type: input
+    id: file
+    attributes:
+      label: File name or type
+      placeholder: config.yaml, .env, README.md, app.py
+    validations: {required: true}
+  - type: input
+    id: language
+    attributes:
+      label: Language of the label, if not English
+      placeholder: Chinese, Japanese, Spanish…
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: selfdox audit .
+  - type: input
+    id: version
+    attributes:
+      label: selfdox version
+      description: "Run `selfdox --version`."
+    validations: {required: true}
+  - type: checkboxes
+    id: invented
+    attributes:
+      label: Before you send
+      options:
+        - label: The example is invented. It is not my real key, password or detail.
+          required: true

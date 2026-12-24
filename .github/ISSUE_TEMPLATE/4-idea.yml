@@ -1,0 +1,19 @@
+name: Idea
+description: Something selfdox should check or do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What could a stranger learn that selfdox does not show today?
+      description: Or what is hard to do with selfdox now.
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+  - type: textarea
+    id: example
+    attributes:
+      label: Invented example
+      render: text

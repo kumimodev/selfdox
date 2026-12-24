@@ -1590,3 +1590,131 @@ def test_a_folder_you_excluded_yourself_stays_out(temp_git_repo: TempGitRepo) ->
     temp_git_repo.stage("secret-stuff/build/a.js")
     engine = CustomRulesEngine(load_config(temp_git_repo.root / ".selfdox.yaml"))
     assert engine.keys_only("dist/app.js") and not engine.keys_only("secret-stuff/build/a.js")
+
+
+# Keys and passwords written in other languages (24 Dec). Benign unit-test mocks: every value is invented.
+_PW_MOCK = "Qx7mPz9" + "Lw2Rk4T"
+
+
+@pytest.mark.parametrize("line", [
+    f"密码：{_PW_MOCK}", f"数据库密码: {_PW_MOCK}", f"密钥={_PW_MOCK}", f"访问令牌＝{_PW_MOCK}", f'{{"API密钥": "{_PW_MOCK}"}}',
+    f"密碼：{_PW_MOCK}", f"パスワード「{_PW_MOCK}」", f"비밀번호: {_PW_MOCK}", f"пароль: {_PW_MOCK}", f"contraseña = '{_PW_MOCK}'",
+    f"Passwort: {_PW_MOCK}", f"mot de passe : {_PW_MOCK}", f"kata laluan: {_PW_MOCK}", f"测试账号 admin，登录密码是{_PW_MOCK}，请勿外传",
+    f"账号/密码：admin/{_PW_MOCK}", f"password：“{_PW_MOCK}”", f"api_key＝'{_PW_MOCK}'",
+])
+def test_passwords_labelled_in_other_languages_are_found(engine, line: str) -> None:
+    found = [f for f in engine.scan_text("docs/setup.md", line + "\n")[0] if f.rule_id == "secret-generic-assignment"]
+    assert found and all(_PW_MOCK not in f.snippet for f in found)
+
+
+@pytest.mark.parametrize("line", [
+    "密码：请输入你的密码", "密码：your_password_here", "密码学是研究Cryptography2024的学科", '密码 = os.environ["DB_PASSWORD"]',
+    "密钥获取地址：https://console.example.com/keys123", "默认密码是example123456", "密码=process.env.DB_PASS1",
+    "账号/密码：superadmin/123456", "密码：至少12位，包含大小写字母和数字", "パスワード：xxxxxxxxxxxx", "Passwort: ${PASSWORD}",
+])
+def test_look_alikes_in_other_languages_stay_quiet(engine, line: str) -> None:
+    assert not engine.scan_text("docs/setup.md", line + "\n")[0]
+
+
+@pytest.mark.parametrize("key", [
+    "ghp_" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7D", "AKIA" + "QZXZ4LPWRTAYW3BC", "sk_live_" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3M",
+    "sk-proj-" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7Ds8Aq1Bc6Hd3M",
+])
+def test_a_key_glued_to_chinese_text_is_found(engine, key: str) -> None:
+    found = engine.scan_text("notes.md", f"我的密钥是{key}别外传\n")[0]
+    assert any(f.rule_id != "secret-generic-assignment" for f in found)
+
+
+def test_issue_forms_are_valid_github_forms() -> None:
+    import yaml
+    folder = Path(__file__).resolve().parent.parent / ".github" / "ISSUE_TEMPLATE"
+    config = yaml.safe_load((folder / "config.yml").read_text(encoding="utf-8"))
+    assert config["blank_issues_enabled"] is False
+    assert all({"name", "url", "about"} <= set(link) for link in config["contact_links"])
+    forms = sorted(folder.glob("*.yml"))
+    assert len(forms) == 5
+    for form in forms:
+        if form.name == "config.yml":
+            continue
+        data = yaml.safe_load(form.read_text(encoding="utf-8"))
+        assert {"name", "description", "body"} <= set(data), form.name
+        ids = [field["id"] for field in data["body"] if "id" in field]
+        assert len(ids) == len(set(ids)), form.name
+        for field in data["body"]:
+            assert field["type"] in {"markdown", "textarea", "input", "dropdown", "checkboxes"}, form.name
+            if field["type"] != "markdown":
+                assert field.get("id") and field["attributes"].get("label"), form.name
+        text = form.read_text(encoding="utf-8").lower()
+        assert form.name == "4-idea.yml" or "invented" in text, f"{form.name} must ask for invented details"
+
+
+# Words inside documents (24 Dec). Benign unit-test mocks.
+_GH_MOCK = "ghp_" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7D"
+
+
+def _zipped(parts: dict[str, str]) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, text in parts.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(("path", "raw"), [
+    ("notes.docx", _zipped({"word/document.xml": f"<w:p><w:r><w:t>token </w:t></w:r><w:r><w:t>{_GH_MOCK[:15]}</w:t></w:r>"
+                                                 f"<w:r><w:t>{_GH_MOCK[15:]}</w:t></w:r></w:p>"})),
+    ("keys.xlsx", _zipped({"xl/sharedStrings.xml": f"<sst><si><t>github</t></si><si><t>{_GH_MOCK}</t></si></sst>"})),
+    ("deck.pptx", _zipped({"ppt/slides/slide1.xml": f"<a:p><a:r><a:t>{_GH_MOCK}</a:t></a:r></a:p>"})),
+    ("sheet.ods", _zipped({"content.xml": f"<text:p>{_GH_MOCK}</text:p>"})),
+    ("setup.pdf", b"%PDF-1.4\n1 0 obj<<>>stream\nBT (token: ) Tj [(" + _GH_MOCK[:10].encode() + b") -20 ("
+     + _GH_MOCK[10:].encode() + b")] TJ ET\nendstream endobj\n%%EOF\n"),
+])
+def test_a_key_written_inside_a_document_is_found(engine, path: str, raw: bytes) -> None:
+    findings = engine.scan_bytes(path, raw)[0]
+    (key,) = [f for f in findings if f.rule_id == "secret-github-token"]
+    assert key.snippet.startswith("saved inside the document") and "Lp2Xc9" not in key.snippet
+
+
+def test_a_compressed_pdf_page_is_read() -> None:
+    import zlib
+
+    from selfdox.file_metadata import embedded_text
+    raw = b"%PDF-1.4\n1 0 obj<</Filter/FlateDecode>>stream\n" + zlib.compress(b"BT (key " + _GH_MOCK.encode() + b") Tj ET") + b"\nendstream"
+    assert _GH_MOCK in embedded_text("a.pdf", raw)
+
+
+def test_hostile_documents_are_read_quickly() -> None:
+    import time
+    import zlib
+
+    from selfdox.file_metadata import embedded_text
+    cases = [("a.docx", _zipped({"word/document.xml": "<" * 2_000_000})),
+             ("a.docx", _zipped({"word/document.xml": "<w:p>" + "a" * 30_000_000})),
+             ("a.pdf", b"%PDF-1.4\n1 0 obj<<>>stream\nBT " + b"[" * 2_000_000 + b"\nendstream"),
+             ("a.pdf", b"%PDF-1.4\n1 0 obj<</Filter/FlateDecode>>stream\n" + zlib.compress(b"BT (" + b"a" * 30_000_000, 9)
+              + b"\nendstream"),
+             ("a.docx", b"PK\x03\x04" + b"\x00" * 200)]
+    for path, raw in cases:
+        start = time.perf_counter()
+        embedded_text(path, raw)
+        assert time.perf_counter() - start < 5, path
+
+
+def test_a_key_in_a_deleted_document_is_found_in_history(config, temp_git_repo: TempGitRepo) -> None:
+    (temp_git_repo.root / "notes.docx").write_bytes(_zipped({"word/document.xml": f"<w:p><w:t>{_GH_MOCK}</w:t></w:p>"}))
+    temp_git_repo.stage("notes.docx")
+    temp_git_repo.git("commit", "-qm", "notes")
+    temp_git_repo.git("rm", "-q", "notes.docx")
+    temp_git_repo.git("commit", "-qm", "remove")
+    found, _ = scan_history(temp_git_repo.root, CustomRulesEngine(config))
+    assert any(f.rule_id == "secret-github-token" for f in found)
+
+
+def test_doctor_shows_the_home_folder_as_a_tilde(monkeypatch, tmp_path: Path, capsys) -> None:
+    from selfdox import cli
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
+    assert cli._tilde(tmp_path / ".config" / "x.yaml") == "~" + os.sep + os.path.join(".config", "x.yaml")
+    assert cli._tilde("/opt/tools/gitleaks") == "/opt/tools/gitleaks"
+    assert cli._tilde(str(tmp_path) + "-other/x") == str(tmp_path) + "-other/x"

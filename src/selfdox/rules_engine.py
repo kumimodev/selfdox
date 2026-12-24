@@ -23,7 +23,7 @@ from typing import Any
 
 from . import code_privacy
 from .config import DEFAULT_CONFIG, DEFAULT_EXCLUDE_GLOBS, Config
-from .file_metadata import MAX_METADATA_BYTES, embedded_text, has_metadata_support, scan_metadata
+from .file_metadata import MAX_METADATA_BYTES, OFFICE_EXTENSIONS, embedded_text, has_metadata_support, scan_metadata
 from .models import Finding, Severity
 from .pii import find_pii, is_mock_line, mask_pii, rules_in
 from .profiles import (
@@ -1098,7 +1098,7 @@ class CustomRulesEngine:
             inside = self.scan_text(rel_path, words, code=False)[0] if words else []
             for f in inside:
                 f.metadata["embedded"] = True
-                where = "document" if rel_path.lower().endswith(".pdf") else "picture"
+                where = "document" if rel_path.lower().endswith((".pdf", *OFFICE_EXTENSIONS)) else "picture"
                 f.snippet = f"saved inside the {where}: {f.snippet}"
             return scan_metadata(rel_path, raw) + inside, 0, False
         if self.is_lock_path(rel_path):
