@@ -16,7 +16,7 @@ project to you, roughly from most to least obvious, and what selfdox does about 
 
 ## 2. Things you published on purpose
 
-They are safe to publish, so nobody hides them. But each one is one person.
+They are safe to publish, so nobody hides them. But each one points to one person.
 
 | What links you | Why | selfdox |
 |---|---|---|
@@ -41,7 +41,7 @@ They are safe to publish, so nobody hides them. But each one is one person.
 
 ## 4. Habits
 
-The hardest part, because nothing is written down. selfdox compares projects:
+Habits are the hardest to hide, because nothing is written down. selfdox compares projects:
 
 - **Timing.** Commits to both projects minutes apart, again and again, compared with what two strangers with the same
   routine would show.

@@ -34,7 +34,7 @@ Repeats count once: one address in 40 files is one problem to fix.
 | `fail-on` | `error` | `error`, `warning` or `none` |
 | `history` | `true` | Also check old commits and commit messages. Needs `fetch-depth: 0` (it tells you if the history is missing) |
 | `dossier` | `false` | Add what a stranger could learn and write about you to the summary. Off by default, because anyone can open the summary of a public repository's run |
-| `comment` | `false` | Add one comment to the pull request with the grade and what to fix. It is updated on each push, not repeated, and it is only added when there is something to fix. Needs `permissions: pull-requests: write` |
+| `comment` | `false` | Add one comment to the pull request with the grade and what to fix. It is updated on each push, not repeated, and is added only when there is something to fix. Needs `permissions: pull-requests: write` |
 | `upload-sarif` | `false` | Show the findings in the Security tab. Needs `permissions: security-events: write` (and code scanning, free for public repositories) |
 
 ### Outputs

@@ -29,8 +29,8 @@ selfdox audit --no-history                 # faster, current files only
 
 The audit reads more than files: every commit on every branch (a leak deleted later is still public), every
 commit message, the name and email on commits and on release tags, and the words saved inside pictures and PDFs (an
-editor's export path in a PNG, a JPEG comment, a PDF title that is the original's full path). Each leak in an old commit says when it was made and whether a
-remote already has it: `(pushed, 14 Mar 2025)` means it is public, `(not pushed yet: only on this computer)` means
+editor's export path in a PNG, a JPEG comment, a PDF title that is the original's full path). Each leak in an old
+commit says when it was made and whether a remote already has it: `(pushed, 14 Mar 2025)` means it is public, `(not pushed yet: only on this computer)` means
 you can still fix it quietly before you push.
 
 Every audit ends with **the dossier**: what a stranger could write about you, in plain sentences, each with its
@@ -59,13 +59,13 @@ With several repositories, the audit also compares **habits**, which link projec
 | Same sentences | Two or more, or one of 10 words or more. Licence text, URLs and template phrases are skipped |
 | Same habits | Three or more shared commit-message or code-style habits |
 
-Clues that are not strong are shown as hints, and do not join projects on the map. An account audit (`--github`)
+Clues that are not strong are shown as hints and do not join projects on the map. An account audit (`--github`)
 skips habits, because one account's repositories are linked anyway.
 
 **Grades** count distinct problems, not repeats. Each blocking problem costs 15 points and each warning 3 (at most 30
 in total). A secret or a photo location limits the grade to D.
 
-In a project with more than five contributors, the audit only shows *your* identity. Other people are counted, not
+In a project with more than five contributors, the audit shows only *your* identity. Other people are counted, not
 listed.
 
 With `--github`, add `--include-private` to cover private repositories too. Each repository's own selfdox settings are
@@ -81,9 +81,9 @@ selfdox fix --all                          # include things that only cause a wa
 
 `--all` can change an address or folder that your code really needs, so read the preview before you apply it.
 
-The same machine always gets the same placeholder, so documentation still makes sense afterwards. Files that should not
-be tracked, such as a shell history, stay on your disk and are added to `.gitignore`. The originals are
-copied to `~/.cache/selfdox/backups/` first. Review the result with `git diff`.
+The same machine always gets the same placeholder, so documentation still makes sense afterwards. Files that should
+not be tracked, such as a shell history, stay on your disk and are added to `.gitignore`. The originals are copied to
+`~/.cache/selfdox/backups/` first. Review the result with `git diff`.
 
 ### Old commits
 

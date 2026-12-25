@@ -117,7 +117,7 @@ about each.
 
 ### Your keys give you away
 
-Public keys are made to be shared, so nobody hides them. But a key is one person:
+Public keys are made to be shared, so nobody hides them. But each key belongs to one person:
 
 - **SSH keys** pasted into a server config. GitHub publishes every account's keys at `github.com/<name>.keys`, so
   anyone can look up whose key it is. The `user@machine` label after it names you and your computer.
@@ -147,8 +147,8 @@ This is how anonymous accounts are usually unmasked, and no other tool checks it
 | 🧬 **Your habits** | Commit message quirks (lower case, full stops, emoji, a favourite word) and code style (tabs, 3-space indents) |
 
 Strong clues join the projects on the map. Weak ones are listed as hints, because on their own they prove little.
-Tested on 17 well-known unrelated repositories: no false links, while two projects that really share an author were
-found.
+On 17 well-known unrelated repositories it found no false links, and it did link two projects that really share an
+author.
 
 ### The dossier
 
@@ -172,8 +172,9 @@ selfdox install-hook --global
 ```
 
 From then on, every commit in either project is checked against the other. A commit made under the other project's
-name or email, or signed with its key, is stopped. A commit made minutes after one in the other project, from the same trip abroad, or one
-that repeats a sentence or a file from it, gets a warning. The list is saved in your home folder, never in a repository.
+name or email, or signed with its key, is stopped. You get a warning when a commit comes minutes after one in the
+other project, comes from the same trip abroad, or repeats a sentence or a file from it. The list is saved in your
+home folder, never in a repository.
 
 ## Check your whole GitHub account
 
@@ -197,8 +198,8 @@ Code that will leak details once it runs
     │ logger.info(f"login for {user.email}")
 ```
 
-Emails and passwords written to logs, stack traces sent to visitors, debug mode left on,
-Firebase databases anyone can write to, public storage buckets, folder listings, session recording and trackers.
+It looks for emails and passwords written to logs, stack traces sent to visitors, debug mode left on, Firebase
+databases anyone can write to, public storage buckets, folder listings, session recording and trackers.
 It also spots your own keys on their way out: a password built into a Docker image (anyone who pulls it can read
 it), a secret printed in a public build log in disguise, and workflows that run strangers' pull requests with your
 secrets. It ignores plain text such as `"Password reset email sent"`, and on 94 small web apps every warning it
@@ -228,8 +229,8 @@ rewrites history itself.
 selfdox install-hook --global
 ```
 
-This checks every commit, its message and every push in every repository on your computer, and keeps any hooks a repository already
-has. The push check reads each new commit, so a leak you added and then deleted is still caught. Use
+This checks every commit, its message and every push in every repository on your computer, and keeps any hooks a
+repository already has. The push check reads each new commit, so a leak you added and then deleted is still caught. Use
 `selfdox install-hook` for just one repository.
 
 Optional: `selfdox init` teaches it what this computer can see beyond the repository, such as your other Tailscale
@@ -250,8 +251,8 @@ how to fix them, and notes on the lines themselves:
 
 <p align="center"><img src="docs/pr-comment.png" width="80%" alt="A pull request comment by selfdox: grade B, a Tailscale hostname to replace with a placeholder and a home folder path to replace with ~ or $HOME"></p>
 
-Linux, macOS and Windows runners, about 5 seconds on Linux. Findings can also go to the Security tab, and the dossier is
-only added when you ask, because anyone can open the summary of a public repository's run. All options:
+It runs on Linux, macOS and Windows runners and takes about 5 seconds on Linux. Findings can also go to the Security
+tab. The dossier is added only when you ask, because anyone can open the summary of a public repository's run. All options:
 [CI](docs/ci.md).
 
 <details>
@@ -274,13 +275,13 @@ repos:
 selfdox package dist/*
 ```
 
-Checks wheels, tarballs and zips as they are, including what your repository never contained: build paths in source
+It checks wheels, tarballs and zips as they are, including what your repository never contained: build paths in source
 maps and compiled files, a stray `.env`, or a photo with its GPS position.
 </details>
 
 ## It blocks what is certain and warns about the rest
 
-A private IP in a tutorial is not a leak. *Your* private IP is. So selfdox only blocks for what is certainly a
+A private IP in a tutorial is not a leak. *Your* private IP is. So selfdox blocks only what is certainly a
 problem: your own details, real secrets, photo locations and Tailscale hostnames. Everything else is a warning, and
 block lists, `<placeholders>` and keys named as fake are recognised as such.
 

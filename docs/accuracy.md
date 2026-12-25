@@ -1,6 +1,8 @@
 # How accurate is it?
 
-Last measured: 24 Dec 2026, on selfdox 3.2.3. The three gap checks in 3.2.3 used three more fresh sets (168 repositories), which are not in the totals below. The checks added in 3.2.4 were each tried on fresh sets of their own (see the changelog) and left the benchmark unchanged; they are not in the totals below either.
+Last measured: 24 Dec 2026, on selfdox 3.2.3. The totals below leave out two kinds of fresh set: the three (168
+repositories) used for the gap checks in 3.2.3, and the sets each check added in 3.2.4 was tried on (see the
+changelog). Those 3.2.4 checks left the benchmark unchanged.
 
 **96% of the warnings selfdox gives are real**, measured on 7,090 warnings and blocks from 439 repositories, each
 checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96%, 78% and 97% in six fresh
@@ -67,7 +69,7 @@ sets, before fixing what they showed. The planted-leak test finds all 29 of its 
 
 ## Nothing real was hidden
 
-Every finding that changed level was checked by hand. Four of the first fixes went too far, and were undone:
+Every finding that changed level was checked by hand. Four of the first fixes went too far and were undone:
 
 - A real address next to `example.com`: people swap their own domain for it and leave the address.
 - `PATH=a:b:c` lists, which look like container mounts.
