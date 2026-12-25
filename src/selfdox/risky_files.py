@@ -19,6 +19,8 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "risky-ai-chat-log", "warning", "AI chat log: may contain anything you pasted into it"),
         (r"\.claude/settings\.local\.json|CLAUDE\.local\.md", "risky-ai-local-settings", "warning",
          "Personal AI assistant settings, meant to stay on your computer"),
+        (r"debug\.keystore", "risky-credential-file", "warning",
+         "Android debug signing key: Android Studio makes one for test builds, and published apps use another key"),
         (r"id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:ppk|keystore|jks|p12|pfx|kdbx?)|wallet\.dat|\.netrc|\.pgpass|\.htpasswd",
          "risky-credential-file", "error", "Credential file"),
         (r"\.git-credentials|\.docker/config\.json|\.vscode/sftp\.json|sitemanager\.xml|recentservers\.xml|WinSCP\.ini|"

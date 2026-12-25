@@ -210,7 +210,11 @@ def write(repos: list[RepoExposure]) -> list[Line]:
     if wallets:
         add("What you own", f"Takes donations at {_join(wallets)}. Every payment in and out is public, and a search "
             "for the address finds every other page that posts it.", "wallet", wallets)
-    trackers = _values(repos, "trackerid", 2)
+    teams = [t for t in _values(repos, "trackerid", 20) if t.endswith("(Apple developer team)")][:2]
+    if teams:
+        add("What you own", f"Signs apps with {_join(teams)}. Every app the account publishes carries this ID, and "
+            "for a one-person account the App Store shows the developer's own name.", "trackerid", teams)
+    trackers = [t for t in _values(repos, "trackerid", 20) if not t.endswith("(Apple developer team)")][:2]
     if trackers:
         add("What you own", f"Runs the tracking or ad account {_join(trackers)}. Lookup sites list every other website "
             "that uses the same ID, which is how anonymous sites are often traced to their owner.", "trackerid", trackers)

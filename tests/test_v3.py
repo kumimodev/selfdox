@@ -2196,3 +2196,43 @@ def test_agent_check_install_leaves_a_broken_settings_file_alone(tmp_path) -> No
     with pytest.raises(ValueError):
         agent_check.install(settings)
     assert settings.read_text() == "{not json"
+
+
+# Round 10: mobile app projects. Keys are benign mocks built at run time.
+_FIREBASE_KEY = "AIza" + "SyA1b2C3d4E5f6G7h8I9j0KlMnOpQrStUvW"
+
+
+@pytest.mark.parametrize("path,text,severity", [
+    ("android/app/google-services.json", '{"api_key": [{"current_key": "%s"}]}\n', "warning"),
+    ("ios/Runner/GoogleService-Info.plist", "<key>API_KEY</key>\n<string>%s</string>\n", "warning"),
+    ("android/app/src/main/res/values/values.xml", '<string name="google_api_key" translatable="false">%s</string>\n', "warning"),
+    ("server/maps.py", 'MAPS_KEY = "%s"\n', "error"),  # a Google key in server code is still a secret
+])
+def test_firebase_app_keys_warn_and_other_google_keys_block(tmp_path, path: str, text: str, severity: str) -> None:
+    from selfdox.scanner import Scanner
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_text(text % _FIREBASE_KEY)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    result = Scanner(load_config(private_config="none", detect_self=False), run_oss=False).scan(tmp_path, mode="full")
+    keys = [f for f in result.findings if f.rule_id == "secret-google-api-key"]
+    assert [f.severity for f in keys] == [severity]
+
+
+@pytest.mark.parametrize("line,found", [
+    ('    storePassword "Wq8rTz4pLm2x"\n', True),
+    ('    storePassword "android"\n', False),  # the public password of Android's debug key
+    ('    storePassword System.getenv("STORE_PASSWORD")\n', False),
+    ("    storePassword keystoreProperties['storePassword']\n", False),
+])
+def test_gradle_signing_passwords(line: str, found: bool) -> None:
+    from selfdox.rules_engine import CustomRulesEngine
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    findings, _ = engine.scan_text("android/app/build.gradle", line)
+    assert any(f.rule_id == "secret-config-credential" for f in findings) == found
+
+
+def test_android_debug_keystore_warns_and_a_release_keystore_blocks() -> None:
+    from selfdox.risky_files import check_file_name
+    assert check_file_name("android/app/debug.keystore").severity == "warning"
+    assert check_file_name("android/app/upload-keystore.jks").severity == "error"

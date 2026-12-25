@@ -9,6 +9,12 @@
   - After each shell command it reads the files the command wrote in the repository, and tells the agent at once about any key there, however it got there. Files git ignores, and files that were already there, are left alone.
   - `selfdox agent-check --install` adds it to the project's `.claude/settings.json` (`--global`: `~/.claude/settings.json`), keeping every other setting; running it again changes nothing, and a broken settings file is left as it is.
   - About 0.2 s per check. A broken check never blocks the agent: it is reported and the edit goes on.
+- **Mobile app projects (Android, iOS, Flutter, React Native).** Measured on 64 fresh zero-star mobile app repositories (counts only, deleted afterwards): blocks went from 24 to 4.
+  - The **Apple developer Team ID** (`DEVELOPMENT_TEAM` in Xcode projects, `team_id` in fastlane, `teamID` in export options) is a note, a dossier line ("Signs apps with …") and a strong link between projects. Every app the account signs carries it, and for a one-person account the App Store shows the developer's own name. `selfdox apart` blocks adding the other project's Team ID. Found in 8 of the 64 repositories. Placeholders such as `ABCDE12345` and `$(TEAM_ID)` stay quiet.
+  - **Firebase app keys** in `google-services.json`, `GoogleService-Info.plist` and the `values.xml` that Android builds from it now warn instead of block, like Firebase web keys already did. They ship inside every copy of the app. This was 20 of the 24 blocks. A Google key anywhere else still blocks.
+  - **App signing passwords written the Gradle (Groovy) way** (`storePassword "…"`, with no `=`) are found. Before, only `storePassword = "…"` and `key.properties` were.
+  - **Android's `debug.keystore`** is a warning, not a block: Android Studio makes it for test builds, and published apps use another key. Release keystores (`.jks`, `.keystore`) still block.
+
 - **Mobile numbers written the local way in 10 more countries:** the US and Canada (`(415) 829-…`), the UK (`07…`), India, Australia (`04…`), France (`06/07…`), Germany (`015…/016…/017…`), Brazil, Indonesia (`08…`), the Philippines (`09…`) and Spain. Before, a phone number was found only with its country code (`+44…`) or in the local style of Singapore, Malaysia, China, Taiwan, Japan and Korea.
   - Like the others, it needs a phone word on the same line, in English or the local language (Téléphone, Handy, Celular, Móvil, No HP…).
   - Film and example ranges (US 555, UK 07700 900, Australia 0491 570, France 06 39 98) and toll-free business lines stay quiet.

@@ -162,6 +162,8 @@ def find_owner_accounts(rel_path: str, line: str) -> Iterator[tuple[str, str, in
             yield m.group(1).lower(), f"{site}/{m.group(2).lower()}", m.start(2) + 1
 
 
+APPLE_TEAM = "Apple developer team"
+
 # Tracking and ad IDs: one account across sites, and public lookup sites list every page that uses an ID.
 _TRACKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Google Analytics", re.compile(r"(?<![\w-])UA-(\d{4,10})-\d{1,4}(?![\w-])")),  # the account, not the property
@@ -170,9 +172,14 @@ _TRACKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Google AdSense", re.compile(r"(?<![\w-])(ca-pub-\d{16})(?!\d)")),
     ("Facebook Pixel", re.compile(r"fbq\(\s*['\"]init['\"]\s*,\s*['\"](\d{15,16})['\"]")),
     ("Amazon Associates", re.compile(r"[?&]tag=([a-z0-9][a-z0-9-]{1,40}-2[0-2])\b")),
+    # The Team ID of an Apple developer account: in Xcode projects, export options and fastlane files. Every app the
+    # account signs carries it, and for a one-person account the App Store shows the developer's own name.
+    (APPLE_TEAM, re.compile(r"\b(?:DEVELOPMENT_TEAM|DevelopmentTeam|team_id|teamID|TEAM_ID|itc_team_id)\b[\"']?"
+                            r"(?:\s*(?:=|:|\()\s*|\s+|</key>\s*<string>)[\"']?([A-Z0-9]{10})(?![A-Za-z0-9])")),
 )
-_SAMPLE_IDS = frozenset({"ca-pub-3940256099942544"})  # Google's own test publisher ID
-_TRACKER_HINT = ("UA-", "G-", "GTM-", "ca-pub-", "fbq(", "tag=")
+_SAMPLE_IDS = frozenset({"ca-pub-3940256099942544",  # Google's own test publisher ID
+                         "ABCDE12345", "ABCD123456", "A1B2C3D4E5", "ABC123DEF4", "XXXXXXXXXX", "1234567890"})
+_TRACKER_HINT = ("UA-", "G-", "GTM-", "ca-pub-", "fbq(", "tag=", "TEAM", "Team", "team_id", "teamID")
 
 
 def find_trackers(line: str) -> Iterator[tuple[str, str, int]]:
@@ -191,6 +198,8 @@ def find_trackers(line: str) -> Iterator[tuple[str, str, int]]:
                 continue
             if service == "Google Analytics" and value.startswith("G-") and not re.search(r"\d", core):
                 continue  # G-ANALYTICS-like words, not IDs
+            if service == APPLE_TEAM and not (re.search(r"\d", value) and re.search(r"[A-Z]", value)):
+                continue  # a word or a number, not a Team ID
             yield service, value, m.start(1) + 1
 
 

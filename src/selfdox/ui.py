@@ -20,7 +20,7 @@ FIX_HINTS: tuple[tuple[str, str], ...] = (
     ("secret-", "Revoke it first (it may already be copied), then load it from an environment variable"),
     ("history-", "Revoke it first, then rewrite history: https://github.com/newren/git-filter-repo"),
     ("pgp-public-key", "Fine under your own name. Keep it out of a project that must not lead to you"),
-    ("tracking-id", "Fine on your own site. Use a separate analytics or ad account for a site that must not lead to you"),
+    ("tracking-id", "Fine on your own project. Use a separate analytics, ad or developer account for one that must not lead to you"),
     ("site-domain", "Fine for your own site. A project that must not lead to you needs a domain with private registration"),
     ("gravatar-hash", "Fine under your own name. Elsewhere, leave the picture out or use an address only that project uses"),
     ("chat-account-id", "Fine for your own bot. Read it from a setting outside the code if the bot must not lead to you"),

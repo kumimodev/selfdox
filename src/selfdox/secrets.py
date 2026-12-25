@@ -241,7 +241,8 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        r"|\b(?:password|pwd)\s*=\s*([^;\"'\s<>]{6,200})\s*;\s*(?:server|data source|host|user id|uid|database|initial catalog)\s*="
        r"|[?&](?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd)=([^&\s\"'#<>()\[\]\\{}]{12,200})"
        r"|\bmachine\s+\S+\s+login\s+\S+\s+password\s+(\S{6,200})"
-       r"|ConvertTo-SecureString\s+(?:-String\s+)?[\"']([^\"']{8,200})[\"']\s+-AsPlainText)",
+       r"|ConvertTo-SecureString\s+(?:-String\s+)?[\"']([^\"']{8,200})[\"']\s+-AsPlainText"
+       r"|\b(?:store|key)Password\s+[\"']([^\s\"'$]{8,128})[\"'])",  # Gradle (Groovy) app signing: storePassword "…"
        severity="warning", generic=True),
     # A password typed on a command line in a script: mysql -pX, sshpass -p X, curl -u user:X, ansible_password=X.
     _r("secret-command-line-password", "Password on a command line", "mysql mysqldump sshpass curl ansible_ pass",

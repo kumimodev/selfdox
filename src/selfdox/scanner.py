@@ -266,7 +266,8 @@ def _soften_lists_and_placeholders(findings: list[Finding]) -> list[Finding]:
             f.severity = "info"
             f.message += " (a Cloudflare analytics token: public by design)"
         elif f.rule_id in ("secret-google-api-key", "gcp-api-key") and re.search(
-                r"(?i)projectId|authDomain|messagingSenderId|firebase", line + f.file_path):
+                r"(?i)projectId|authDomain|messagingSenderId|firebase|google_(?:api|crash_reporting_api)_key"
+                r"|(?:^|/)(?:google-services\.json|GoogleService-Info\.plist)$", line + "\n" + f.file_path):
             f.severity = "warning"
             f.message += " (a Firebase web key: public by design, so check your security rules instead)"
         elif not matched:

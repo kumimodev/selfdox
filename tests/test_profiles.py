@@ -320,3 +320,31 @@ def test_time_zone_in_code_counts_only_as_a_setting(path: str, line: str, zone: 
     from selfdox.profiles import find_timezone
 
     assert (find_timezone(line, path) or (None,))[0] == zone
+
+
+@pytest.mark.parametrize(("line", "found"), [
+    ("\t\t\t\tDEVELOPMENT_TEAM = Q7XK2M9PLA;", "Q7XK2M9PLA"),  # Xcode project
+    ("\t\t\t\t\t\tDevelopmentTeam = Q7XK2M9PLA;", "Q7XK2M9PLA"),
+    ('team_id("Q7XK2M9PLA")', "Q7XK2M9PLA"),  # fastlane Appfile
+    ("<key>teamID</key><string>Q7XK2M9PLA</string>", "Q7XK2M9PLA"),  # ExportOptions.plist
+    ('DEVELOPMENT_TEAM = "";', None), ("DEVELOPMENT_TEAM = $(TEAM_ID);", None), ("DEVELOPMENT_TEAM = ABCDE12345;", None),
+    ("team_id = 1234567890", None), ("teamID: process.env.TEAM_ID", None), ("TEAM_ID = PLACEHOLDR", None),
+])
+def test_apple_team_ids(line: str, found: str | None) -> None:
+    from selfdox.profiles import find_trackers
+
+    assert [v for _, v, _ in find_trackers(line)] == ([found] if found else [])
+
+
+def test_two_apps_signed_by_one_apple_account_are_linked(tmp_path: Path) -> None:
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    repos = []
+    for name in ("portfolio-app", "anon-app"):
+        r = exposure.RepoExposure(name=name, path=tmp_path, result=ScanResult())
+        exposure.add_facts(r.facts, engine.scan_bytes("ios/App.xcodeproj/project.pbxproj",
+                                                      b"\t\t\t\tDEVELOPMENT_TEAM = Q7XK2M9PLA;\n")[0])
+        repos.append(r)
+    assert [x.strong for x in exposure.find_links(repos) if x.kind == "trackerid"] == [True]
+    text = " ".join(line.text for line in dossier.write(repos))
+    assert "Signs apps with ⟦Q7XK2M9PLA (Apple developer team)⟧" in text
+    assert "tracking or ad account" not in text

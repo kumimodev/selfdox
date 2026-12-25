@@ -25,6 +25,7 @@ They are safe to publish, so nobody hides them. But each one points to one perso
 | A PGP public key | It carries your name and email | Reads the name, email and key IDs |
 | A donation wallet | Every payment is public, and a search for the address finds every page that posts it | The same wallet in two projects joins them |
 | An analytics or ad ID | Lookup sites list every website with the same Google Analytics, AdSense or Pixel ID | The same ID in two projects joins them |
+| An Apple developer Team ID | Every app the account signs carries it, and the App Store shows a one-person account's own name | `DEVELOPMENT_TEAM` in an Xcode project, `team_id` in fastlane: the same ID in two projects joins them |
 | Your website's domain | Its records and the site itself say who runs it | A `CNAME` or site config links to an email address at that domain |
 | A Gravatar picture | The address is a hash of your email | Confirms which of your addresses it is |
 
