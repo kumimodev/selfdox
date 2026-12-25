@@ -174,6 +174,8 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-putty-key` | blocks | PuTTY private key |
 | `secret-config-credential` | warns | Hard-coded credential in a config file |
 | `secret-command-line-password` | warns | Password on a command line |
+| `secret-signing-password` | warns | App signing password |
+| `secret-apple-app-password` | blocks | Apple app-specific password |
 | `secret-planetscale-token` | blocks | PlanetScale token or password |
 | `secret-databricks-token` | blocks | Databricks token |
 | `secret-flyio-token` | blocks | Fly.io token |

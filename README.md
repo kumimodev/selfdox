@@ -87,7 +87,7 @@ It works on single files too: `selfdox holiday.jpg cv.pdf` shows what they give 
 | **Your network** | Private IPs, Tailscale hostnames, `.lan` and `.local` machines |
 | **Where you work** | Your company's private package server in a lock file or `.npmrc`, links that only work inside a company (a Slack message, a Jira ticket, a SharePoint file), and the company name Office saves in every document: a side project copied from a work laptop names your employer |
 | **Your traces** | Shell and editor history, Xcode and JetBrains personal files, SSH host lists, AI chat logs, browser profiles and recordings, backup copies, `.DS_Store` files, home folders baked into compiled programs and source maps |
-| **Your secrets** | 86 kinds of key and password, plus everything [gitleaks](https://github.com/gitleaks/gitleaks) knows if it is installed |
+| **Your secrets** | 88 kinds of key and password, plus everything [gitleaks](https://github.com/gitleaks/gitleaks) knows if it is installed |
 | **Your past** | All of the above in *deleted* files, because old commits stay public, and in commit messages, where pasted error output shows your home folder. Each one says whether it was already pushed, and since when |
 | **Your users** | Code that will leak once it runs: emails and passwords written to logs, stack traces sent to visitors, debug mode left on, Firebase databases and storage buckets open to everyone, folder listings, session recording and trackers. Also your keys built into Docker images or shown in public build logs |
 
@@ -333,7 +333,7 @@ allowlists and your own rules.
 
 | | gitleaks | TruffleHog | selfdox |
 |---|:-:|:-:|:-:|
-| Keys and passwords | ✔ 150+ kinds | ✔ 800+ kinds, can test if live | ✔ 86 kinds, and runs gitleaks if installed |
+| Keys and passwords | ✔ 150+ kinds | ✔ 800+ kinds, can test if live | ✔ 88 kinds, and runs gitleaks if installed |
 | Your username, computer and home network | | | ✔ found automatically |
 | GPS in photos, videos and routes | | | ✔ |
 | ID numbers, phone numbers, Wi-Fi names | | | ✔ |

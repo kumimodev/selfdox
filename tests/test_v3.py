@@ -2229,7 +2229,7 @@ def test_gradle_signing_passwords(line: str, found: bool) -> None:
     from selfdox.rules_engine import CustomRulesEngine
     engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
     findings, _ = engine.scan_text("android/app/build.gradle", line)
-    assert any(f.rule_id == "secret-config-credential" for f in findings) == found
+    assert any(f.rule_id == "secret-signing-password" for f in findings) == found
 
 
 def test_android_debug_keystore_warns_and_a_release_keystore_blocks() -> None:
@@ -2248,3 +2248,21 @@ def test_doctor_says_whether_the_agent_check_is_on(monkeypatch, tmp_path, capsys
     agent_check.install(tmp_path / ".claude" / "settings.json")
     assert main(["doctor"]) == 0
     assert "AI agent check: on" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("line,rule", [
+    ('keystore/release_password="Kp9wQ2zLx7"', "secret-signing-password"),  # Godot export preset
+    ('codesign/password="Wq8rTz4pLm2xV"', "secret-signing-password"),
+    ('notarization/apple_id_password="' + "qzvh-" + 'mrtw-kpxe-nbly"', "secret-apple-app-password"),
+    ("FASTLANE_APPLE_APPLICATION_SPECIFIC_PASSWORD=" + "qzvh-" + "mrtw-kpxe-nbly", "secret-apple-app-password"),
+    ('keystore/debug_password=""', None),
+    ('keystore/debug_password="android"', None),
+    ('notarization/apple_id_password="abcd-efgh-ijkl-mnop"', None),  # the usual placeholder
+    ("license key: qzvh-mrtw-kpxe-nbly", None),  # four groups of letters, but nothing says Apple
+])
+def test_godot_and_apple_signing_passwords(line: str, rule: str | None) -> None:
+    from selfdox.rules_engine import CustomRulesEngine
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    findings, _ = engine.scan_text("export_presets.cfg", line + "\n")
+    found = [f.rule_id for f in findings if f.rule_id.startswith("secret-")]
+    assert found == ([rule] if rule else [])

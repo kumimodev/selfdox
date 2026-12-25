@@ -177,7 +177,7 @@ _TRACKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Amazon Associates", re.compile(r"[?&]tag=([a-z0-9][a-z0-9-]{1,40}-2[0-2])\b")),
     # The Team ID of an Apple developer account: in Xcode projects, export options and fastlane files. Every app the
     # account signs carries it, and for a one-person account the App Store shows the developer's own name.
-    (APPLE_TEAM, re.compile(r"\b(?:DEVELOPMENT_TEAM|DevelopmentTeam|team_id|teamID|TEAM_ID|itc_team_id)\b[\"']?"
+    (APPLE_TEAM, re.compile(r"\b(?:DEVELOPMENT_TEAM|DevelopmentTeam|team_id|teamID|TEAM_ID|itc_team_id|apple_team_id)\b[\"']?"
                             r"(?:\s*(?:=|:|\()\s*|\s+|</key>\s*<string>)[\"']?([A-Z0-9]{10})(?![A-Za-z0-9])")),
 )
 _SAMPLE_IDS = frozenset({"ca-pub-3940256099942544",  # Google's own test publisher ID

@@ -241,8 +241,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        r"|\b(?:password|pwd)\s*=\s*([^;\"'\s<>]{6,200})\s*;\s*(?:server|data source|host|user id|uid|database|initial catalog)\s*="
        r"|[?&](?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd)=([^&\s\"'#<>()\[\]\\{}]{12,200})"
        r"|\bmachine\s+\S+\s+login\s+\S+\s+password\s+(\S{6,200})"
-       r"|ConvertTo-SecureString\s+(?:-String\s+)?[\"']([^\"']{8,200})[\"']\s+-AsPlainText"
-       r"|\b(?:store|key)Password\s+[\"']([^\s\"'$]{8,128})[\"'])",  # Gradle (Groovy) app signing: storePassword "…"
+       r"|ConvertTo-SecureString\s+(?:-String\s+)?[\"']([^\"']{8,200})[\"']\s+-AsPlainText)",
        severity="warning", generic=True),
     # A password typed on a command line in a script: mysql -pX, sshpass -p X, curl -u user:X, ansible_password=X.
     _r("secret-command-line-password", "Password on a command line", "mysql mysqldump sshpass curl ansible_ pass",
@@ -251,6 +250,14 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        r"|\bcurl\b[^\n|;]*?\s(?:-u|--user)\s+[\"']?[^\s:\"'$]{1,64}:([^\s\"'$<>@]{6,100})"
        r"|\bansible_(?:ssh_|become_)?pass(?:word)?\s*[=:]\s*[\"']?([^\s\"'$<>{]{6,100}))",
        severity="warning", generic=True),
+    # Passwords of the key an app is signed with: Gradle (Groovy) `storePassword "…"`, and Godot's export presets.
+    _r("secret-signing-password", "App signing password", "password",
+       r"(?i)(?:\b(?:store|key)Password\s+[\"']|(?:keystore/(?:release|debug)_password|codesign/password)=\")"
+       r"([^\s\"'$]{6,128})[\"']", severity="warning"),
+    # An Apple app-specific password (four groups of four letters), next to a word that says what it is for.
+    _r("secret-apple-app-password", "Apple app-specific password", "apple notari app_specific app-specific altool",
+       r"(?i)(?:apple|app[_-]?specific|notari[sz]ation|altool)[\w./-]{0,40}[\"']?\s*(?:=|:|=>)\s*[\"']?"
+       r"([a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4})(?![a-z-])"),
     # More services whose keys carry their own prefix, so they are found with no label next to them.
     _r("secret-planetscale-token", "PlanetScale token or password", "pscale_", r"\b(pscale_(?:tkn|oauth|pw)_[\w=.-]{32,64})(?![\w=.-])"),
     _r("secret-databricks-token", "Databricks token", "dapi", r"\b(dapi[a-f0-9]{32}(?:-\d)?)\b"),
@@ -353,6 +360,8 @@ def _plausible(rule: SecretRule, value: str) -> bool:
     if "\\u" in value and re.search(r"\\u[0-9a-fA-F]{4}", value):
         # A JSON escape (Contrase\u00f1a) puts digits into a plain word: judge the word itself.
         value = re.sub(r"\\u[0-9a-fA-F]{4}", "u", value)
+    if rule.rule_id == "secret-signing-password" and value.lower() == "android":
+        return False  # the password of Android's debug key, the same on every computer
     if rule.rule_id == "secret-wifi-password" and re.search(r"[$%{<]|^[0-9a-f]{64}$", value):
         return False  # a variable, a template, or the hashed form wpa_passphrase writes
     if not rule.generic:
