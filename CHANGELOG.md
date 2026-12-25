@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Mobile numbers written the local way in 10 more countries:** the US and Canada (`(415) 829-…`), the UK (`07…`), India, Australia (`04…`), France (`06/07…`), Germany (`015…/016…/017…`), Brazil, Indonesia (`08…`), the Philippines (`09…`) and Spain. Before, a phone number was found only with its country code (`+44…`) or in the local style of Singapore, Malaysia, China, Taiwan, Japan and Korea.
+  - Like the others, it needs a phone word on the same line, in English or the local language (Téléphone, Handy, Celular, Móvil, No HP…).
+  - Film and example ranges (US 555, UK 07700 900, Australia 0491 570, France 06 39 98) and toll-free business lines stay quiet.
+  - 33 fresh portfolio, CV and contact-page projects: 4 new warnings, all real phone numbers (in a scraped social-media dataset). The benchmark and scan speed are unchanged.
+
 ## 3.2.4
 
 ### Added

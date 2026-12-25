@@ -2015,3 +2015,38 @@ def test_more_countries_national_ids_are_found_and_masked(engine, line: str, rul
 def test_national_id_lookalikes_stay_quiet(engine, line: str) -> None:
     findings, _ = engine.scan_text("notes/me.md", line)
     assert not [f for f in findings if f.rule_id.startswith("personal-id")], (line, rules(findings))
+
+
+# Round 9: mobile numbers written the local way in more countries. All benign unit-test mocks, made up here.
+@pytest.mark.parametrize("line", [
+    "Phone: (415) 829-7364",  # US
+    "cell: 647.829.7364",  # Canada
+    "Mobile: 07829 473610",  # UK
+    "WhatsApp: 98273 46158",  # India
+    "mobile 0412 739 846",  # Australia
+    "Téléphone : 06 82 94 73 61",  # France
+    "Handy: 0172 8294736",  # Germany
+    "Celular: (11) 98273-4615",  # Brazil
+    "No HP: 0812-8294-7361",  # Indonesia
+    "Mobile: 0917 829 4736",  # Philippines
+    "Móvil: 682 947 361",  # Spain
+])
+def test_local_mobile_numbers_in_more_countries_are_found_and_masked(engine, line: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    phones = [f for f in findings if f.rule_id == "personal-phone"]
+    assert phones and phones[0].severity == "warning", (line, rules(findings))
+    digits = re.sub(r"\D", "", line)
+    assert all(digits[3:-3] not in re.sub(r"\D", "", f.snippet) for f in phones)
+
+
+@pytest.mark.parametrize("line", [
+    "Phone: (415) 555-0134",  # the film range
+    "Call us free: 1-800-829-7364 phone",  # toll-free business line
+    "Mobile: 07700 900461",  # UK drama range
+    "mobile 0491 570 158",  # Australian fictional range
+    "order 07829 473610 shipped",  # no phone word
+    "version 2.0.17 8294736 build phone",  # not a phone shape
+])
+def test_local_mobile_lookalikes_stay_quiet(engine, line: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    assert not [f for f in findings if f.rule_id == "personal-phone" and f.severity == "warning"], (line, rules(findings))
