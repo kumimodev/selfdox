@@ -348,3 +348,29 @@ def test_two_apps_signed_by_one_apple_account_are_linked(tmp_path: Path) -> None
     text = " ".join(line.text for line in dossier.write(repos))
     assert "Signs apps with ⟦Q7XK2M9PLA (Apple developer team)⟧" in text
     assert "tracking or ad account" not in text
+
+
+@pytest.mark.parametrize(("path", "line", "found"), [
+    ("ProjectSettings/ProjectSettings.asset", "  organizationId: nightowl-games", "nightowl-games"),
+    ("ProjectSettings/ProjectSettings.asset", "  organizationId: ", None),  # not linked to Unity's services
+    ("ProjectSettings/ProjectSettings.asset", "  companyName: DefaultCompany", None),
+    ("config/settings.yaml", "  organizationId: nightowl-games", None),  # only Unity's own settings file
+])
+def test_unity_organisation(path: str, line: str, found: str | None) -> None:
+    from selfdox.profiles import find_trackers
+
+    assert [v for _, v, _ in find_trackers(line, path)] == ([found] if found else [])
+
+
+def test_two_games_in_one_unity_organisation_are_linked(tmp_path: Path) -> None:
+    engine = CustomRulesEngine(load_config(private_config="none", detect_self=False))
+    repos = []
+    for name in ("jam-game", "anon-game"):
+        r = exposure.RepoExposure(name=name, path=tmp_path, result=ScanResult())
+        exposure.add_facts(r.facts, engine.scan_bytes("ProjectSettings/ProjectSettings.asset",
+                                                      b"PlayerSettings:\n  organizationId: nightowl-games\n")[0])
+        repos.append(r)
+    assert [x.strong for x in exposure.find_links(repos) if x.kind == "trackerid"] == [True]
+    text = " ".join(line.text for line in dossier.write(repos))
+    assert "Makes games in the Unity organisation ⟦nightowl-games (Unity organisation)⟧" in text
+    assert "tracking or ad account" not in text

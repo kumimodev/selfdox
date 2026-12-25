@@ -797,6 +797,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Config error: {exc}", file=sys.stderr)
             return int(ExitCode.TOOL_ERROR)
         tools = [{**t, "path": _tilde(t["path"]) if t.get("path") else t.get("path")} for t in check_oss_environment(cfg)]
+        here = agent_check._repo_root(Path.cwd())
+        agent_on = [_tilde(p) for p in agent_check.installed_in(
+            [Path.home() / ".claude" / "settings.json", here / ".claude" / "settings.json",
+             here / ".claude" / "settings.local.json"])]
         if args.as_json:
             print(
                 json.dumps(
@@ -806,6 +810,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "overlay_paths": [_tilde(p) for p in cfg.overlay_paths],
                         "rules_fingerprint": cfg.rules_fingerprint(),
                         "oss_tools": tools,
+                        "agent_check": agent_on,
                     },
                     indent=2,
                 )
@@ -822,6 +827,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 status = "INSTALLED" if t["available"] else "missing"
                 loc = f" ({t['path']})" if t["path"] else ""
                 print(f"  - {t['name']:12s}: {status}{loc}")
+            if agent_on:
+                print(f"AI agent check: on ({', '.join(agent_on)})")
+            else:
+                print("AI agent check: off. To check what Claude Code writes before it is written: "
+                      "selfdox agent-check --install")
         return int(ExitCode.CLEAN)
 
     if args.command == "scan":

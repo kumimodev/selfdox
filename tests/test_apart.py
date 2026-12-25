@@ -132,3 +132,20 @@ def test_the_same_donation_wallet_in_both_is_blocked(pair: tuple[Path, Path]) ->
     (anon / "README.md").write_text(f"Tips: bitcoin:{mock}\n")
     subprocess.run(["git", "-C", str(anon), "add", "."], check=True)
     assert {f.rule_id: f.severity for f in apart.check_commit(anon, now=time.time())}.get("apart-same-wallet") == "error"
+
+
+def test_the_same_apple_team_or_unity_organisation_in_both_is_blocked(pair: tuple[Path, Path]) -> None:
+    # Benign unit-test mocks: a made-up Apple Team ID and Unity organisation.
+    work, anon = pair
+    commit(work, {"project.pbxproj": "\t\t\t\tDEVELOPMENT_TEAM = Q7XK2M9PLA;\n",
+                  "ProjectSettings.asset": "PlayerSettings:\n  organizationId: nightowl-games\n"},
+           when=int(time.time()) - 3 * 3600)
+    for path, text in (("Anon.xcodeproj/project.pbxproj", "\t\t\t\tDEVELOPMENT_TEAM = Q7XK2M9PLA;\n"),
+                       ("ProjectSettings/ProjectSettings.asset", "PlayerSettings:\n  organizationId: nightowl-games\n")):
+        (anon / path).parent.mkdir(parents=True, exist_ok=True)
+        (anon / path).write_text(text)
+        subprocess.run(["git", "-C", str(anon), "add", "."], check=True)
+        found = [f for f in apart.check_commit(anon, now=time.time()) if f.rule_id == "apart-same-tracking-id"]
+        assert found and found[0].severity == "error", path
+        subprocess.run(["git", "-C", str(anon), "rm", "-q", "--cached", path], check=True)
+        (anon / path).unlink()

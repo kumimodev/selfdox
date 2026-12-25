@@ -340,3 +340,20 @@ def install(settings_path: Path) -> str:
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, settings_path)
     return f"added the selfdox agent check to {settings_path}"
+
+
+def installed_in(paths: list[Path]) -> list[Path]:
+    """The Claude Code settings files, of those given, that already run the agent check."""
+    found = []
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8") or "{}")
+        except (OSError, ValueError):
+            continue
+        hooks = data.get("hooks") if isinstance(data, dict) else None
+        groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+        if isinstance(groups, list) and any(
+                isinstance(g, dict) and any(isinstance(h, dict) and str(h.get("command", "")).strip() == _COMMAND
+                                            for h in g.get("hooks") or []) for g in groups):
+            found.append(path)
+    return found

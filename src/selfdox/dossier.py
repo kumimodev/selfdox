@@ -214,7 +214,12 @@ def write(repos: list[RepoExposure]) -> list[Line]:
     if teams:
         add("What you own", f"Signs apps with {_join(teams)}. Every app the account publishes carries this ID, and "
             "for a one-person account the App Store shows the developer's own name.", "trackerid", teams)
-    trackers = [t for t in _values(repos, "trackerid", 20) if not t.endswith("(Apple developer team)")][:2]
+    unity = [t for t in _values(repos, "trackerid", 20) if t.endswith("(Unity organisation)")][:2]
+    if unity:
+        add("What you own", f"Makes games in the Unity organisation {_join(unity)}. For one person it is usually their "
+            "Unity account name, and the same name in two projects shows one maker.", "trackerid", unity)
+    trackers = [t for t in _values(repos, "trackerid", 20)
+                if not t.endswith(("(Apple developer team)", "(Unity organisation)"))][:2]
     if trackers:
         add("What you own", f"Runs the tracking or ad account {_join(trackers)}. Lookup sites list every other website "
             "that uses the same ID, which is how anonymous sites are often traced to their owner.", "trackerid", trackers)

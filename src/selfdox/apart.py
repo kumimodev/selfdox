@@ -146,7 +146,7 @@ def _added_identifiers(added: str) -> list[tuple[str, str, str, str]]:
         for _site, profile, _ in find_profiles(text):
             needle = profile.split("/", 1)[1] if profile.startswith(("x.com/", "linkedin.com/", "keybase.io/")) else profile
             out.setdefault(profile, ("profile", profile, needle if len(needle) >= 6 else profile, "error"))
-        for _service, tracker, _ in find_trackers(text):
+        for _service, tracker, _ in find_trackers(text, current):
             out.setdefault(tracker, ("tracking-id", tracker, tracker + ("-" if tracker.startswith("UA-") else ""), "error"))
         for _coin, wallet, column in find_wallets(text, current.endswith("FUNDING.yml")):
             shown = text[column - 1:column - 1 + len(wallet)]  # as written: Ethereum addresses mix case

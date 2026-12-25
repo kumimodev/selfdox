@@ -163,6 +163,9 @@ def find_owner_accounts(rel_path: str, line: str) -> Iterator[tuple[str, str, in
 
 
 APPLE_TEAM = "Apple developer team"
+UNITY_ORG = "Unity organisation"
+# Unity saves the organisation (for one person: their Unity account name) of a project linked to Unity's services.
+_UNITY_ORG = re.compile(r"^\s*organizationId:\s*([A-Za-z0-9][\w.-]{2,63})\s*$")
 
 # Tracking and ad IDs: one account across sites, and public lookup sites list every page that uses an ID.
 _TRACKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -182,8 +185,13 @@ _SAMPLE_IDS = frozenset({"ca-pub-3940256099942544",  # Google's own test publish
 _TRACKER_HINT = ("UA-", "G-", "GTM-", "ca-pub-", "fbq(", "tag=", "TEAM", "Team", "team_id", "teamID")
 
 
-def find_trackers(line: str) -> Iterator[tuple[str, str, int]]:
+def find_trackers(line: str, rel_path: str = "") -> Iterator[tuple[str, str, int]]:
     """(service, ID, column). Placeholders such as UA-XXXXX-Y or G-XXXXXXXXXX are skipped."""
+    if rel_path.endswith("ProjectSettings.asset") and "organizationId:" in line:
+        m = _UNITY_ORG.match(line)
+        if m:
+            yield UNITY_ORG, m.group(1), m.start(1) + 1
+        return
     if len(line) > 20000 or not any(h in line for h in _TRACKER_HINT):
         return
     for service, rx in _TRACKERS:

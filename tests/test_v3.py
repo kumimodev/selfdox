@@ -2236,3 +2236,15 @@ def test_android_debug_keystore_warns_and_a_release_keystore_blocks() -> None:
     from selfdox.risky_files import check_file_name
     assert check_file_name("android/app/debug.keystore").severity == "warning"
     assert check_file_name("android/app/upload-keystore.jks").severity == "error"
+
+
+def test_doctor_says_whether_the_agent_check_is_on(monkeypatch, tmp_path, capsys) -> None:
+    from selfdox import agent_check
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert main(["doctor"]) == 0
+    assert "AI agent check: off" in capsys.readouterr().out
+    agent_check.install(tmp_path / ".claude" / "settings.json")
+    assert main(["doctor"]) == 0
+    assert "AI agent check: on" in capsys.readouterr().out

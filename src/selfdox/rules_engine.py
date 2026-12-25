@@ -804,7 +804,7 @@ class CustomRulesEngine:
                         line_number=number, column=site[1], message=f"Published at your domain: {site[0]}",
                         snippet=excerpt(line, site[1] - 1)[:120], metadata={"matched": site[0]},
                     ))
-                for service, tracker, column in () if in_tests else find_trackers(line):
+                for service, tracker, column in () if in_tests else find_trackers(line, rel_path):
                     if not self._is_line_suppressed(line, "tracking-id"):
                         findings.append(Finding(
                             checker="pii", rule_id="tracking-id", severity="info", file_path=rel_path,
