@@ -237,6 +237,33 @@ Optional: `selfdox init` teaches it what this computer can see beyond the reposi
 machines, SSH hosts and saved Wi-Fi networks, so they are caught in every project. They are saved to a private file
 in your home folder. Without it, selfdox still knows your username, computer name and network.
 
+### With an AI coding agent
+
+An agent writes files and runs commands faster than you read them. `selfdox agent-check` checks each edit before it is
+written. It stops the edit when the new text holds a key or password, and it stops commands that would switch the leak
+checks off. The agent is told why, with the value masked, and is asked to read it from an environment variable instead.
+
+For Claude Code, add this to `.claude/settings.json` (or print it with `selfdox agent-check --print-settings`):
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+                           "hooks": [{"type": "command", "command": "selfdox agent-check"}]}]}}
+```
+
+Other tools can pipe the new file text to `selfdox agent-check --path <file>`, or a shell command to
+`selfdox agent-check --shell`. Exit code 2 means stop.
+
+| It stops | It lets through |
+|---|---|
+| A key or password in a file the agent writes or edits | Warnings (home folders, phone numbers): the commit check still shows them |
+| A key typed into a shell command (`echo ghp_… >> notes.txt`) | A key a command copies from somewhere else (`cat ~/.aws/credentials >> app.py`): its text holds no key |
+| `git commit --no-verify` and `-n`, `git push --no-verify` | Files your settings exclude from checks |
+| Turning the hooks off (`core.hooksPath`, deleting or rewriting `.git/hooks`) | |
+| Removing `.env`, key files and other secrets from `.gitignore` | |
+
+Each check takes about 0.2 s. Keep the commit hook installed as well: it catches what the agent check cannot see. That
+includes keys copied by a command, generated files and anything written outside the agent.
+
 ### On GitHub
 
 Add two lines to a workflow and every push and pull request gets a privacy grade, the problems in plain words with

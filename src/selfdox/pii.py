@@ -132,6 +132,23 @@ def _ssid_value(match: str) -> str:
     return value[1:-1] if value[:1] in "\"'" else value.split("#")[0].strip()
 
 
+_WORLD_PHONE_WORDS = (r"(?i)phone|mobile|\btel\b|tel:|whatsapp|\bcell\b|\bsms\b|telegram|t[ée]l[ée]phone|\bportable\b|"
+                      r"\btelefon\b|\bhandy\b|\bmobil\b|celular|telefone|m[óo]vil|\bno\.?\s*hp\b|\bhp\s*[:=]|ponsel")
+_WORLD_PHONE_HINTS = ("phone", "mobile", "tel", "whatsapp", "cell", "sms", "telegram", "portable", "handy", "mobil",
+                      "celular", "móvil", "movil", "ponsel", "no hp", "no.hp", "hp:", "hp :", "hp=")
+# Numbers set aside for films and examples, and toll-free business lines.
+_FICTIONAL_PHONE = ("07700900", "0491570", "063998")
+
+
+def valid_local_mobile(value: str) -> bool:
+    d = _digits(value)
+    if not valid_phone(value) or d.startswith(_FICTIONAL_PHONE):
+        return False
+    if len(d) == 10 and d[0] in "23456789" and not value.startswith(("04", "06", "07", "08", "09")):  # North American
+        return d[3:6] != "555" and d[:3] not in ("800", "833", "844", "855", "866", "877", "888", "900") and d[1:3] != "11"
+    return True
+
+
 _CJK_SAMPLE_PHONES = {"13800138000", "13888888888", "13900139000", "09012345678", "01012345678"}  # the usual samples
 _CJK_PHONE_WORDS = r"手机|手機|电话|電話|联系方式|聯絡方式|微信|携帯|電話番号|휴대폰|핸드폰|전화|연락처"
 
@@ -401,6 +418,14 @@ PII_RULES: tuple[PiiRule, ...] = (
           lambda v: valid_phone(v) and len(_digits(v)) in (10, 11) and _digits(v) not in _CJK_SAMPLE_PHONES
           and not _digits(v).startswith(("1380013800", "1380013900")),
           r"(?i)phone|mobile|\btel\b|" + _CJK_PHONE_WORDS),
+    # Mobile numbers written the local way in more countries (US/Canada, UK, India, Australia, France, Germany, Brazil,
+    # Indonesia, the Philippines, Spain), next to a word that says it is a phone number. Fictional and toll-free
+    # ranges stay quiet.
+    PiiRule("personal-phone", "Phone number", "warning", re.compile(
+        r"(?<![\w+./-])(?:\(?[2-9]\d{2}\)?[ .-]?[2-9]\d{2}[ .-]\d{4}|07\d{3} ?\d{3} ?\d{3}|04\d{2} ?\d{3} ?\d{3}"
+        r"|0[67](?:[ .-]?\d{2}){4}|01[567]\d[ /-]?\d{7,8}|\(?[1-9]{2}\)? ?9\d{4}-?\d{4}|08\d{2}[ -]?\d{3,4}[ -]?\d{3,5}"
+        r"|09\d{2}[ -]?\d{3}[ -]?\d{4}|[6-9]\d{4}[ -]?\d{5}|[67]\d{2} \d{3} \d{3})(?![\w.-])"),
+        lambda v: valid_local_mobile(v), re.compile(_WORLD_PHONE_WORDS), hints=_WORLD_PHONE_HINTS),
     _rule("personal-id-korea", "Korean resident registration number", "error",
           r"(?<![\w-])\d{6}-[1-4]\d{6}(?![\w-])", valid_korea_rrn, r"주민등록번호|주민번호|resident registration|\brrn\b"),
     _rule("personal-id-japan", "Japanese My Number", "error",

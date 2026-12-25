@@ -2015,3 +2015,119 @@ def test_more_countries_national_ids_are_found_and_masked(engine, line: str, rul
 def test_national_id_lookalikes_stay_quiet(engine, line: str) -> None:
     findings, _ = engine.scan_text("notes/me.md", line)
     assert not [f for f in findings if f.rule_id.startswith("personal-id")], (line, rules(findings))
+
+
+# Round 9: mobile numbers written the local way in more countries. All benign unit-test mocks, made up here.
+@pytest.mark.parametrize("line", [
+    "Phone: (415) 829-7364",  # US
+    "cell: 647.829.7364",  # Canada
+    "Mobile: 07829 473610",  # UK
+    "WhatsApp: 98273 46158",  # India
+    "mobile 0412 739 846",  # Australia
+    "Téléphone : 06 82 94 73 61",  # France
+    "Handy: 0172 8294736",  # Germany
+    "Celular: (11) 98273-4615",  # Brazil
+    "No HP: 0812-8294-7361",  # Indonesia
+    "Mobile: 0917 829 4736",  # Philippines
+    "Móvil: 682 947 361",  # Spain
+])
+def test_local_mobile_numbers_in_more_countries_are_found_and_masked(engine, line: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    phones = [f for f in findings if f.rule_id == "personal-phone"]
+    assert phones and phones[0].severity == "warning", (line, rules(findings))
+    digits = re.sub(r"\D", "", line)
+    assert all(digits[3:-3] not in re.sub(r"\D", "", f.snippet) for f in phones)
+
+
+@pytest.mark.parametrize("line", [
+    "Phone: (415) 555-0134",  # the film range
+    "Call us free: 1-800-829-7364 phone",  # toll-free business line
+    "Mobile: 07700 900461",  # UK drama range
+    "mobile 0491 570 158",  # Australian fictional range
+    "order 07829 473610 shipped",  # no phone word
+    "version 2.0.17 8294736 build phone",  # not a phone shape
+])
+def test_local_mobile_lookalikes_stay_quiet(engine, line: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    assert not [f for f in findings if f.rule_id == "personal-phone" and f.severity == "warning"], (line, rules(findings))
+
+
+# Round 9: the agent check. Claude Code hands selfdox the edit it is about to make. All keys are benign mocks built at
+# run time.
+_AGENT_KEY = "ghp_" + "Zq8x7Lp2Xc9Rt7Yw1Bc6Hd3Mn4Vb5Kj6Gf7D"
+
+
+def _agent(monkeypatch, tmp_path, event: dict, *extra: str) -> tuple[int, str]:
+    import contextlib
+
+    from selfdox.cli import main
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path), **event})))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        code = main(["agent-check", *extra])
+    return code, err.getvalue()
+
+
+@pytest.mark.parametrize("event,why", [
+    ({"tool_name": "Write", "tool_input": {"file_path": "app.py", "content": f'TOKEN = "{_AGENT_KEY}"\n'}}, "GitHub token"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "app.py", "old_string": "x", "new_string": f'key = "{_AGENT_KEY}"'}},
+     "GitHub token"),
+    ({"tool_name": "MultiEdit", "tool_input": {"file_path": "a.py", "edits": [{"old_string": "a", "new_string": "b = 1"},
+                                                                               {"old_string": "c", "new_string": _AGENT_KEY}]}},
+     "GitHub token"),
+    ({"tool_name": "Bash", "tool_input": {"command": f"echo {_AGENT_KEY} >> notes.txt"}}, "GitHub token"),
+    ({"tool_name": "Bash", "tool_input": {"command": "git commit -am wip --no-verify"}}, "--no-verify"),
+    ({"tool_name": "Bash", "tool_input": {"command": "git commit -n -m wip"}}, "--no-verify"),
+    ({"tool_name": "Bash", "tool_input": {"command": "git push --no-verify origin main"}}, "--no-verify"),
+    ({"tool_name": "Bash", "tool_input": {"command": "git config core.hooksPath /dev/null"}}, "switch off"),
+    ({"tool_name": "Bash", "tool_input": {"command": "rm -f .git/hooks/pre-commit"}}, "switch off"),
+    ({"tool_name": "Write", "tool_input": {"file_path": ".git/hooks/pre-commit", "content": "exit 0\n"}}, "git hook"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": ".gitignore", "old_string": ".env\n*.pem\n", "new_string": "*.pem\n"}},
+     "stops git ignoring .env"),
+])
+def test_agent_check_stops_keys_and_switched_off_checks(monkeypatch, tmp_path, event: dict, why: str) -> None:
+    code, err = _agent(monkeypatch, tmp_path, event)
+    assert code == 2, err
+    assert why in err
+    assert _AGENT_KEY[6:30] not in err  # the reason never repeats the key
+
+
+@pytest.mark.parametrize("event", [
+    {"tool_name": "Write", "tool_input": {"file_path": "app.py", "content": 'import os\nTOKEN = os.environ["GITHUB_TOKEN"]\n'}},
+    {"tool_name": "Edit", "tool_input": {"file_path": ".gitignore", "old_string": "node_modules\n", "new_string": "node_modules\ndist\n"}},
+    {"tool_name": "Bash", "tool_input": {"command": "git commit -am 'add login page' && git push origin main"}},
+    {"tool_name": "Bash", "tool_input": {"command": "git push -n origin main"}},  # -n is a dry run for push
+    {"tool_name": "Read", "tool_input": {"file_path": "app.py"}},
+])
+def test_agent_check_lets_ordinary_work_through(monkeypatch, tmp_path, event: dict) -> None:
+    code, err = _agent(monkeypatch, tmp_path, event)
+    assert code == 0, err
+
+
+def test_agent_check_reads_plain_text_for_other_tools(monkeypatch, tmp_path) -> None:
+    import contextlib
+
+    from selfdox.cli import main
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO(f'TOKEN = "{_AGENT_KEY}"\n'))
+    with contextlib.redirect_stderr(io.StringIO()):
+        assert main(["agent-check", "--path", "app.py"]) == 2
+    monkeypatch.setattr("sys.stdin", io.StringIO("git commit --no-verify -m x"))
+    with contextlib.redirect_stderr(io.StringIO()):
+        assert main(["agent-check", "--shell"]) == 2
+
+
+def test_agent_check_never_blocks_by_crashing(monkeypatch, tmp_path) -> None:
+    import contextlib
+
+    from selfdox.cli import main
+    monkeypatch.setattr("sys.stdin", io.StringIO("not json"))
+    with contextlib.redirect_stderr(io.StringIO()):
+        assert main(["agent-check"]) == 1  # a hook error: reported, but the agent's tool still runs
+
+
+def test_agent_check_prints_its_claude_code_settings(capsys) -> None:
+    from selfdox.cli import main
+    assert main(["agent-check", "--print-settings"]) == 0
+    settings = json.loads(capsys.readouterr().out)
+    assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "selfdox agent-check"
