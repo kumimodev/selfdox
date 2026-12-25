@@ -2131,3 +2131,68 @@ def test_agent_check_prints_its_claude_code_settings(capsys) -> None:
     assert main(["agent-check", "--print-settings"]) == 0
     settings = json.loads(capsys.readouterr().out)
     assert settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] == "selfdox agent-check"
+
+
+# Round 10: the agent check after a command, credentials copied by a command, and one-command setup. Keys are benign
+# mocks built at run time.
+@pytest.mark.parametrize("command,blocked", [
+    ("cat ~/.aws/credentials >> app.py", True),
+    ("cp $HOME/.ssh/id_ed25519 deploy/key", True),
+    ("cat ~/.netrc | tee notes.txt", True),
+    ("base64 ~/.config/gcloud/application_default_credentials.json > creds.b64", True),
+    ("cat ~/.ssh/id_ed25519.pub >> authorized_keys", False),  # a public key is meant to be shared
+    ("cat ~/.aws/config", False),  # reading is not copying
+    ("cp .env.example .env", False),
+])
+def test_agent_check_stops_commands_that_copy_credentials(monkeypatch, tmp_path, command: str, blocked: bool) -> None:
+    code, err = _agent(monkeypatch, tmp_path, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                               "tool_input": {"command": command}})
+    assert code == (2 if blocked else 0), err
+
+
+def _agent_repo(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text("secrets/\n")
+    return tmp_path
+
+
+def test_agent_check_after_a_command_reports_keys_it_wrote(monkeypatch, tmp_path) -> None:
+    import os
+    repo = _agent_repo(tmp_path)
+    old = repo / "old.py"
+    old.write_text(f'TOKEN = "{_AGENT_KEY}"\n')  # already there before the command: not the command's doing
+    os.utime(old, (1_000_000, 1_000_000))
+    (repo / "secrets").mkdir()
+    (repo / "secrets" / "token.txt").write_text(_AGENT_KEY + "\n")  # git-ignored
+    pre = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "python make_config.py"}}
+    post = {**pre, "hook_event_name": "PostToolUse", "tool_response": {}}
+    assert _agent(monkeypatch, repo, pre)[0] == 0
+    assert _agent(monkeypatch, repo, post)[0] == 0  # nothing new written yet
+    (repo / "config.py").write_text(f'GITHUB = "{_AGENT_KEY}"\n')
+    code, err = _agent(monkeypatch, repo, post)
+    assert code == 2 and "config.py:1" in err and "GitHub token" in err
+    assert "old.py" not in err and "token.txt" not in err
+    assert _AGENT_KEY[6:30] not in err
+
+
+def test_agent_check_install_adds_hooks_once_and_keeps_other_settings(tmp_path) -> None:
+    from selfdox import agent_check
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"model": "x", "hooks": {"PreToolUse": [{"matcher": "Bash",
+                                                                            "hooks": [{"type": "command", "command": "other"}]}]}}))
+    assert "added" in agent_check.install(settings)
+    assert "already" in agent_check.install(settings)
+    data = json.loads(settings.read_text())
+    assert data["model"] == "x"
+    commands = [h["command"] for event in ("PreToolUse", "PostToolUse") for g in data["hooks"][event] for h in g["hooks"]]
+    assert commands.count("selfdox agent-check") == 2 and "other" in commands
+
+
+def test_agent_check_install_leaves_a_broken_settings_file_alone(tmp_path) -> None:
+    from selfdox import agent_check
+    settings = tmp_path / "settings.json"
+    settings.write_text("{not json")
+    with pytest.raises(ValueError):
+        agent_check.install(settings)
+    assert settings.read_text() == "{not json"

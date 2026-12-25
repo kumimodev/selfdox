@@ -102,6 +102,9 @@ def _add_setup_parsers(sub: Any) -> None:
     p.add_argument("--path", default=None, help="Check stdin as the new content of this file (for other tools)")
     p.add_argument("--shell", action="store_true", help="Check stdin as a shell command (for other tools)")
     p.add_argument("--print-settings", action="store_true", help="Print the Claude Code settings that turn this on")
+    p.add_argument("--install", action="store_true",
+                   help="Add the check to this project's .claude/settings.json (with --global: to ~/.claude/settings.json)")
+    p.add_argument("--global", dest="is_global", action="store_true", help="With --install: for every project")
     p.add_argument("--config", default=None)
     p = sub.add_parser("hook", help="Run a check from a git hook (used by install-hook)")
     p.add_argument("hook_type", choices=["pre-commit", "commit-msg", "pre-push"])
@@ -662,8 +665,25 @@ def _run_agent_check(args: argparse.Namespace) -> int:
     if args.print_settings:
         print(json.dumps(agent_check.CLAUDE_SETTINGS, indent=2))
         return 0
+    if args.install:
+        root = Path.home() if args.is_global else agent_check._repo_root(Path.cwd())
+        try:
+            print(_tilde(agent_check.install(root / ".claude" / "settings.json")))
+        except (OSError, ValueError) as exc:
+            print(f"selfdox agent-check: {_tilde(exc)}", file=sys.stderr)
+            return agent_check.TOOL_ERROR
+        return 0
     raw = sys.stdin.read()
     try:
+        if not (args.path or args.shell) and agent_check.hook_event(raw) == "PostToolUse":
+            _, _, cwd = agent_check.parse_hook_input(raw)
+            root = agent_check._repo_root(cwd if cwd.is_dir() else Path.cwd())
+            cfg = load_config(explicit_path=args.config, repo_root=root, detect_self=True)
+            verdict = agent_check.check_after_command(cfg, root)
+            if verdict.blocked:
+                print(verdict.message(), file=sys.stderr)
+                return agent_check.BLOCK
+            return agent_check.ALLOW
         if args.path or args.shell:
             tool, tool_input, cwd = ("Bash", {"command": raw}, Path.cwd()) if args.shell else (
                 "Write", {"file_path": args.path, "content": raw}, Path.cwd())
@@ -672,6 +692,8 @@ def _run_agent_check(args: argparse.Namespace) -> int:
         root = agent_check._repo_root(cwd if cwd.is_dir() else Path.cwd())
         cfg = load_config(explicit_path=args.config, repo_root=root, detect_self=True)
         verdict = agent_check.check_tool_call(cfg, root, tool, tool_input)
+        if tool == "Bash" and not verdict.blocked and not args.shell:
+            agent_check.mark_start(root)
     except Exception as exc:  # noqa: BLE001 - a broken check must never stop the agent's work
         print(f"selfdox agent-check could not run ({type(exc).__name__}: {exc}); the change was not checked.",
               file=sys.stderr)

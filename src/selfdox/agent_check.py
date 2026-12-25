@@ -6,16 +6,18 @@ blocking finding. It also refuses a few edits that would switch the leak checks 
 --no-verify, pointing git at another hooks folder, deleting or rewriting the hooks, and taking a secrets file out of
 .gitignore.
 
-It sees only the text the agent hands over. A command that copies a key from another file (`cat ~/.aws/credentials >>
-app.py`) carries no key in its own text, so it passes here; the commit check still stops that key before it leaves
-the machine.
+Before a command runs it sees only the command's text, so it also stops commands that copy a known credentials file
+(`cat ~/.aws/credentials >> app.py`). After a command has run, it reads the files in the repository that the command
+wrote, and tells the agent about any key it finds there, so a key copied in some other way is still reported at once.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +42,23 @@ _HOOKS_OFF = re.compile(
 # Lines in .gitignore that keep secrets out of git.
 _SECRET_IGNORE = re.compile(r"(?i)\.env\b|\.pem\b|\.key\b|\.p12\b|\.pfx\b|id_rsa|id_ed25519|secret|credential|\.npmrc|\.pypirc|\.netrc|kubeconfig|\.tfvars")
 
+# Credentials files in the home folder. A command that copies one of them somewhere puts a key into a file.
+_CREDENTIAL_FILE = (
+    r"(?:~|\$HOME|\$\{HOME\}|/home/[^/\s]+|/Users/[^/\s]+|/root)/"
+    r"(?:\.aws/credentials|\.ssh/id_[a-z0-9_]+(?!\.pub)\b|\.netrc|\.npmrc|\.pypirc|\.docker/config\.json"
+    r"|\.kube/config|\.config/gh/hosts\.yml|\.config/gcloud/application_default_credentials\.json|\.git-credentials"
+    r"|\.gnupg/[^\s]*secring[^\s]*)"
+)
+_COPY_CREDENTIALS = re.compile(
+    r"\b(?:cat|head|tail|base64|xxd)\b[^\n;&|]*" + _CREDENTIAL_FILE + r"[^\n;&|]*(?:>|\|\s*tee\b)"
+    r"|\b(?:cp|rsync|install|ln)\b[^\n;&|]*" + _CREDENTIAL_FILE,
+    re.IGNORECASE,
+)
+# Written by the check before a command runs, so the check after it knows which files the command wrote.
+_STAMP = "selfdox-agent-stamp"
+_RECENT_SECONDS = 120.0
+_MAX_FILES, _MAX_BYTES = 200, 2_000_000
+
 _HOW_TO_FIX = ("Do not write the value into the file. Read it from an environment variable or from a git-ignored "
                "file instead. If it is a made-up example, tell the user, and let them decide.")
 
@@ -48,11 +67,12 @@ _HOW_TO_FIX = ("Do not write the value into the file. Read it from an environmen
 class Verdict:
     blocked: bool
     reasons: list[str]
+    header: str = "selfdox stopped this change:"
 
     def message(self) -> str:
         if not self.blocked:
             return ""
-        lines = ["selfdox stopped this change:"] + [f"  - {r}" for r in self.reasons]
+        lines = [self.header] + [f"  - {r}" for r in self.reasons]
         return "\n".join(lines)
 
 
@@ -129,6 +149,9 @@ def check_command(engine: CustomRulesEngine, command: str) -> list[str]:
                        "Commit without it, or ask the user.")
     if _HOOKS_OFF.search(command):
         reasons.append("this command would switch off or remove the git hooks that check for leaks. Ask the user first.")
+    if _COPY_CREDENTIALS.search(command):
+        reasons.append("this command copies a credentials file from the home folder, which puts its keys into "
+                       "another file. Point the code at the file, or at an environment variable, instead.")
     findings, _ = engine.scan_text("command.sh", command + "\n")
     keys = [f for f in findings if f.severity == "error"]
     for f in keys:
@@ -159,6 +182,94 @@ def check_tool_call(config: Config, root: Path, tool: str, tool_input: dict[str,
     return Verdict(bool(reasons), reasons)
 
 
+def _git_dir(root: Path) -> Path | None:
+    git = root / ".git"
+    if git.is_dir():
+        return git
+    if git.is_file():  # a worktree: "gitdir: <path>"
+        text = git.read_text(encoding="utf-8", errors="replace").strip()
+        if text.startswith("gitdir:"):
+            path = Path(text[7:].strip())
+            return path if path.is_absolute() else (root / path).resolve()
+    return None
+
+
+def mark_start(root: Path) -> None:
+    """Remember when a command started. Best effort: a missing stamp only widens the window after it."""
+    git = _git_dir(root)
+    if git is None:
+        return
+    try:
+        (git / _STAMP).write_text(f"{time.time():.3f}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _started(root: Path, now: float) -> float:
+    git = _git_dir(root)
+    try:
+        stamp = float((git / _STAMP).read_text(encoding="utf-8").strip()) if git else 0.0
+    except (OSError, ValueError):
+        stamp = 0.0
+    if 0 < now - stamp < 3600:
+        return stamp - 2.0  # file times can be a little behind the clock
+    return now - _RECENT_SECONDS
+
+
+def changed_files(root: Path, since: float) -> list[Path]:
+    """Files in the repository, not ignored by git, that changed after `since`."""
+    try:
+        out = subprocess.run(["git", "-C", str(root), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                             capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode != 0:
+        return []
+    files: list[Path] = []
+    entries = out.stdout.decode("utf-8", errors="replace").split("\0")
+    skip_next = False
+    for entry in entries:
+        if skip_next:
+            skip_next = False
+            continue
+        if len(entry) < 4:
+            continue
+        code, name = entry[:2], entry[3:]
+        if "R" in code or "C" in code:
+            skip_next = True  # the old name of a rename follows
+        if "D" in code:
+            continue
+        path = root / name
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        if path.is_file() and info.st_mtime >= since and info.st_size <= _MAX_BYTES:
+            files.append(path)
+        if len(files) >= _MAX_FILES:
+            break
+    return files
+
+
+def check_after_command(config: Config, root: Path, now: float | None = None) -> Verdict:
+    """After a shell command: keys in the files it wrote. The command has run, so this reports; it cannot undo."""
+    engine = CustomRulesEngine(config)
+    since = _started(root, time.time() if now is None else now)
+    reasons: list[str] = []
+    for path in changed_files(root, since):
+        rel = _relative(path, root)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        found = check_text(engine, rel, text)
+        reasons += [r for r in found if r != _HOW_TO_FIX]
+    if reasons:
+        reasons.append(_HOW_TO_FIX)
+    return Verdict(bool(reasons), reasons, "selfdox: the command you just ran left a key in the repository. "
+                                           "Remove it before going on:")
+
+
 def parse_hook_input(raw: str) -> tuple[str, dict[str, object], Path]:
     data = json.loads(raw or "{}")
     if not isinstance(data, dict):
@@ -170,13 +281,62 @@ def parse_hook_input(raw: str) -> tuple[str, dict[str, object], Path]:
     return str(data.get("tool_name") or ""), tool_input, cwd
 
 
+def hook_event(raw: str) -> str:
+    try:
+        data = json.loads(raw or "{}")
+    except ValueError:
+        return ""
+    return str(data.get("hook_event_name") or "") if isinstance(data, dict) else ""
+
+
+_COMMAND = "selfdox agent-check"
 CLAUDE_SETTINGS = {
     "hooks": {
         "PreToolUse": [
             {
                 "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
-                "hooks": [{"type": "command", "command": "selfdox agent-check"}],
+                "hooks": [{"type": "command", "command": _COMMAND}],
             }
-        ]
+        ],
+        "PostToolUse": [
+            {
+                "matcher": "Bash",
+                "hooks": [{"type": "command", "command": _COMMAND}],
+            }
+        ],
     }
 }
+
+
+def install(settings_path: Path) -> str:
+    """Add the hooks to a Claude Code settings file, keeping everything already in it. Returns what happened."""
+    if settings_path.exists():
+        try:
+            data = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+        except ValueError as exc:
+            raise ValueError(f"{settings_path} is not valid JSON ({exc}); it was left unchanged") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"{settings_path} does not hold a JSON object; it was left unchanged")
+    else:
+        data = {}
+    hooks = data.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError(f"'hooks' in {settings_path} is not an object; it was left unchanged")
+    added = 0
+    for event, wanted in CLAUDE_SETTINGS["hooks"].items():
+        groups = hooks.setdefault(event, [])
+        if not isinstance(groups, list):
+            raise ValueError(f"'hooks.{event}' in {settings_path} is not a list; it was left unchanged")
+        present = any(isinstance(g, dict) and any(isinstance(h, dict) and str(h.get("command", "")).strip() == _COMMAND
+                                                  for h in g.get("hooks") or [])
+                      for g in groups)
+        if not present:
+            groups.extend(json.loads(json.dumps(wanted)))
+            added += 1
+    if not added:
+        return f"already set up in {settings_path}"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = settings_path.with_name(settings_path.name + ".selfdox-tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, settings_path)
+    return f"added the selfdox agent check to {settings_path}"

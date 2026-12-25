@@ -243,26 +243,28 @@ An agent writes files and runs commands faster than you read them. `selfdox agen
 written. It stops the edit when the new text holds a key or password, and it stops commands that would switch the leak
 checks off. The agent is told why, with the value masked, and is asked to read it from an environment variable instead.
 
-For Claude Code, add this to `.claude/settings.json` (or print it with `selfdox agent-check --print-settings`):
+For Claude Code, run this once in a project (add `--global` for every project):
 
-```json
-{"hooks": {"PreToolUse": [{"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
-                           "hooks": [{"type": "command", "command": "selfdox agent-check"}]}]}}
+```bash
+selfdox agent-check --install    # adds the check to .claude/settings.json and keeps your other settings
 ```
 
-Other tools can pipe the new file text to `selfdox agent-check --path <file>`, or a shell command to
-`selfdox agent-check --shell`. Exit code 2 means stop.
+`selfdox agent-check --print-settings` shows the settings it adds. Other tools can pipe the new file text to
+`selfdox agent-check --path <file>`, or a shell command to `selfdox agent-check --shell`. Exit code 2 means stop.
 
-| It stops | It lets through |
+| Before it happens, it stops | After a command, it reports |
 |---|---|
-| A key or password in a file the agent writes or edits | Warnings (home folders, phone numbers): the commit check still shows them |
-| A key typed into a shell command (`echo ghp_… >> notes.txt`) | A key a command copies from somewhere else (`cat ~/.aws/credentials >> app.py`): its text holds no key |
-| `git commit --no-verify` and `-n`, `git push --no-verify` | Files your settings exclude from checks |
+| A key or password in a file the agent writes or edits | A key in any file the command wrote in the repository, however it got there |
+| A key typed into a shell command (`echo ghp_… >> notes.txt`) | |
+| A command that copies a credentials file, such as `cat ~/.aws/credentials >> app.py` | |
+| `git commit --no-verify` and `-n`, `git push --no-verify` | |
 | Turning the hooks off (`core.hooksPath`, deleting or rewriting `.git/hooks`) | |
 | Removing `.env`, key files and other secrets from `.gitignore` | |
 
-Each check takes about 0.2 s. Keep the commit hook installed as well: it catches what the agent check cannot see. That
-includes keys copied by a command, generated files and anything written outside the agent.
+It lets through warnings such as home folders and phone numbers (the commit check still shows them), files your
+settings exclude, and files git ignores. A key that a command writes can only be reported once the command has run,
+so the agent is told to remove it straight away. Each check takes about 0.2 s. Keep the commit hook installed as
+well: it also covers anything written outside the agent.
 
 ### On GitHub
 
