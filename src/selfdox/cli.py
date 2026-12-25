@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import __version__, apart, exposure, github
+from . import __version__, agent_check, apart, exposure, github
 from . import scanner as scanner_module
 from .audit import append_audit_event, verify_audit_log
 from .config import Config, ConfigError, load_config
@@ -95,6 +95,14 @@ def _add_setup_parsers(sub: Any) -> None:
     p = sub.add_parser("init", help="Learn your machines, networks and SSH hosts into a private rules file")
     p.add_argument("--dry-run", action="store_true", help="Show what was detected without writing anything")
     p.add_argument("--force", action="store_true", help="Replace an existing file (a .bak copy is kept)")
+    p = sub.add_parser("agent-check", help="Check an AI agent's edit before it is written (Claude Code hook, or stdin)",
+                       description="Reads a Claude Code PreToolUse hook event on stdin and stops edits and commands that "
+                                   "would write a key or switch the leak checks off (exit 2). With --path, reads the new "
+                                   "content of that file on stdin instead; with --shell, a shell command.")
+    p.add_argument("--path", default=None, help="Check stdin as the new content of this file (for other tools)")
+    p.add_argument("--shell", action="store_true", help="Check stdin as a shell command (for other tools)")
+    p.add_argument("--print-settings", action="store_true", help="Print the Claude Code settings that turn this on")
+    p.add_argument("--config", default=None)
     p = sub.add_parser("hook", help="Run a check from a git hook (used by install-hook)")
     p.add_argument("hook_type", choices=["pre-commit", "commit-msg", "pre-push"])
     p.add_argument("--config", default=None)
@@ -650,6 +658,30 @@ def _message_findings(scanner: Scanner, git_args: Sequence[str]) -> list[Finding
     return scan_message(scanner.engine, body, brands=True)
 
 
+def _run_agent_check(args: argparse.Namespace) -> int:
+    if args.print_settings:
+        print(json.dumps(agent_check.CLAUDE_SETTINGS, indent=2))
+        return 0
+    raw = sys.stdin.read()
+    try:
+        if args.path or args.shell:
+            tool, tool_input, cwd = ("Bash", {"command": raw}, Path.cwd()) if args.shell else (
+                "Write", {"file_path": args.path, "content": raw}, Path.cwd())
+        else:
+            tool, tool_input, cwd = agent_check.parse_hook_input(raw)
+        root = agent_check._repo_root(cwd if cwd.is_dir() else Path.cwd())
+        cfg = load_config(explicit_path=args.config, repo_root=root, detect_self=True)
+        verdict = agent_check.check_tool_call(cfg, root, tool, tool_input)
+    except Exception as exc:  # noqa: BLE001 - a broken check must never stop the agent's work
+        print(f"selfdox agent-check could not run ({type(exc).__name__}: {exc}); the change was not checked.",
+              file=sys.stderr)
+        return agent_check.TOOL_ERROR
+    if verdict.blocked:
+        print(verdict.message(), file=sys.stderr)
+        return agent_check.BLOCK
+    return agent_check.ALLOW
+
+
 def _run_hook(args: argparse.Namespace) -> int:
     repo = Path.cwd()
     try:
@@ -680,7 +712,7 @@ def _run_hook(args: argparse.Namespace) -> int:
 
 
 _COMMANDS = ("audit", "apart", "fix", "package", "scan", "init", "install-hook", "uninstall-hook", "doctor", "report",
-             "gate", "audit-log", "hook", "version")
+             "gate", "audit-log", "hook", "agent-check", "version")
 
 
 
@@ -729,6 +761,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_init(args)
     if args.command == "hook":
         return _run_hook(args)
+    if args.command == "agent-check":
+        return _run_agent_check(args)
 
     if args.command == "version":
         print(f"selfdox {__version__}")

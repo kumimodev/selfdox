@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **`selfdox agent-check`: checks what an AI coding agent is about to change, before it is written.** It works as a Claude Code hook (`selfdox agent-check --print-settings` prints the settings), or reads plain text for other tools (`--path <file>`, `--shell`).
+  - It stops a key or password in a file the agent writes or edits, or typed into a shell command. It also stops `git commit --no-verify` / `-n` and `git push --no-verify`, turning the git hooks off, and taking `.env` or key files out of `.gitignore`. The agent is told why, with the value masked.
+  - It cannot see a key that a command copies from another file. The commit check still catches that. About 0.2 s per check. A broken check never blocks the agent: it is reported and the edit goes on.
 - **Mobile numbers written the local way in 10 more countries:** the US and Canada (`(415) 829-…`), the UK (`07…`), India, Australia (`04…`), France (`06/07…`), Germany (`015…/016…/017…`), Brazil, Indonesia (`08…`), the Philippines (`09…`) and Spain. Before, a phone number was found only with its country code (`+44…`) or in the local style of Singapore, Malaysia, China, Taiwan, Japan and Korea.
   - Like the others, it needs a phone word on the same line, in English or the local language (Téléphone, Handy, Celular, Móvil, No HP…).
   - Film and example ranges (US 555, UK 07700 900, Australia 0491 570, France 06 39 98) and toll-free business lines stay quiet.
