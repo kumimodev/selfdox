@@ -82,12 +82,12 @@ It works on single files too: `selfdox holiday.jpg cv.pdf` shows what they give 
 | **You** | Your username in `/home/you/…`, your computer's name, your home network, and pasted shell prompts such as `you@your-laptop:~$`. Detected automatically |
 | **Where you are** | GPS positions in photos (also photos inside Word and PDF files), videos and running routes, Wi-Fi network names (they are on public maps), the time zone in your commits, and the city in a `TZ=Asia/Singapore` setting |
 | **When you sleep** | Your commit times show your daily routine, and their time zone shows when you travelled. The report draws your day as a clock |
-| **Who you are** | The languages you write in, personal emails in commits and files, author names in PDF, Office and photo files, copyright and package authors, camera serial numbers, phone numbers, bank details, ID numbers from Singapore, Malaysia, China, Taiwan and the US (more are welcome), links to your profiles (LinkedIn, ORCID, Mastodon, Bluesky…) and your old account in `go.mod` or `package.json`, a Gravatar picture (a hash of your email), and the phone, chat apps and language your file names give away |
+| **Who you are** | The languages you write in, personal emails in commits and files, author names in PDF, Office and photo files, copyright and package authors, camera serial numbers, phone numbers, bank details, ID numbers from 25 countries and regions ([the list](docs/detectors.md)), links to your profiles (LinkedIn, ORCID, Mastodon, Bluesky…) and your old account in `go.mod` or `package.json`, a Gravatar picture (a hash of your email), and the phone, chat apps and language your file names give away |
 | **Your keys and IDs** | SSH and PGP public keys and the keys that signed your commits (each can be looked up on GitHub), analytics and ad IDs, donation wallets, chat bot owner IDs, your website |
 | **Your network** | Private IPs, Tailscale hostnames, `.lan` and `.local` machines |
 | **Where you work** | Your company's private package server in a lock file or `.npmrc`, links that only work inside a company (a Slack message, a Jira ticket, a SharePoint file), and the company name Office saves in every document: a side project copied from a work laptop names your employer |
 | **Your traces** | Shell and editor history, Xcode and JetBrains personal files, SSH host lists, AI chat logs, browser profiles and recordings, backup copies, `.DS_Store` files, home folders baked into compiled programs and source maps |
-| **Your secrets** | 61 kinds of key and password, plus everything [gitleaks](https://github.com/gitleaks/gitleaks) knows if it is installed |
+| **Your secrets** | 86 kinds of key and password, plus everything [gitleaks](https://github.com/gitleaks/gitleaks) knows if it is installed |
 | **Your past** | All of the above in *deleted* files, because old commits stay public, and in commit messages, where pasted error output shows your home folder. Each one says whether it was already pushed, and since when |
 | **Your users** | Code that will leak once it runs: emails and passwords written to logs, stack traces sent to visitors, debug mode left on, Firebase databases and storage buckets open to everyone, folder listings, session recording and trackers. Also your keys built into Docker images or shown in public build logs |
 
@@ -331,7 +331,7 @@ allowlists and your own rules.
 
 | | gitleaks | TruffleHog | selfdox |
 |---|:-:|:-:|:-:|
-| Keys and passwords | ✔ 150+ kinds | ✔ 800+ kinds, can test if live | ✔ 37 kinds, and runs gitleaks if installed |
+| Keys and passwords | ✔ 150+ kinds | ✔ 800+ kinds, can test if live | ✔ 86 kinds, and runs gitleaks if installed |
 | Your username, computer and home network | | | ✔ found automatically |
 | GPS in photos, videos and routes | | | ✔ |
 | ID numbers, phone numbers, Wi-Fi names | | | ✔ |
