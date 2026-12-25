@@ -156,6 +156,29 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-putty-key` | blocks | PuTTY private key |
 | `secret-config-credential` | warns | Hard-coded credential in a config file |
 | `secret-command-line-password` | warns | Password on a command line |
+| `secret-planetscale-token` | blocks | PlanetScale token or password |
+| `secret-databricks-token` | blocks | Databricks token |
+| `secret-flyio-token` | blocks | Fly.io token |
+| `secret-heroku-key` | blocks | Heroku API key |
+| `secret-atlassian-token` | blocks | Atlassian API token |
+| `secret-alibaba-key` | blocks | Alibaba Cloud access key |
+| `secret-artifactory-key` | blocks | Artifactory token |
+| `secret-1password-secret-key` | blocks | 1Password account secret key |
+| `secret-aws-bedrock-key` | blocks | Amazon Bedrock API key |
+| `secret-azure-client-secret` | blocks | Azure app client secret |
+| `secret-cloudflare-origin-key` | blocks | Cloudflare Origin CA key |
+| `secret-clojars-token` | blocks | Clojars token |
+| `secret-dynatrace-token` | blocks | Dynatrace token |
+| `secret-facebook-token` | blocks | Facebook access token |
+| `secret-square-token` | blocks | Square access token |
+| `secret-payment-live-key` | blocks | Payment or shipping live key |
+| `secret-harness-token` | blocks | Harness API token |
+| `secret-octopus-key` | blocks | Octopus Deploy API key |
+| `secret-openshift-token` | blocks | OpenShift login token |
+| `secret-maxmind-key` | blocks | MaxMind license key |
+| `secret-devtools-token` | blocks | Developer service token |
+| `secret-brevo-key` | blocks | Brevo (Sendinblue) key |
+| `secret-twilio-key` | blocks | Twilio API key |
 | `secret-postman-key` | blocks | Postman API key |
 | `secret-grafana-token` | blocks | Grafana token |
 | `secret-mapbox-secret` | blocks | Mapbox secret token |

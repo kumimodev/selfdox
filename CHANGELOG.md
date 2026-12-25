@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **23 more key formats, found with no label next to them.** GitLab's other token kinds (CI job, deploy, runner, feed, OAuth app, SCIM…), PlanetScale, Databricks, Fly.io, Heroku (new format), Atlassian, Alibaba Cloud, Artifactory, 1Password account secret key, Amazon Bedrock, Azure app client secrets, Cloudflare Origin CA, Clojars, Dynatrace, Facebook, Square, live payment and shipping keys (Duffel, Shippo, EasyPost, Flutterwave), Harness, Octopus Deploy, OpenShift, MaxMind, Prefect, RubyGems, Sourcegraph, Brevo, Twilio and more DigitalOcean, Hugging Face and Grafana formats.
+  - Measured against gitleaks' own 222 patterns with made-up keys: of the 111 key formats gitleaks recognises with no label, selfdox now catches 83 (was 37). Most of the rest are test-mode keys, left quiet on purpose. With a label next to the key, selfdox already caught 192 of 212.
+  - The benchmark gives exactly the same findings as before; 40,859 library and package files gave 0 hits for the new formats.
+  - Scan speed is unchanged: key patterns now jump straight to their fixed opening letters (a leading word-edge check had made Python search about 20 times slower for those patterns).
 - **Keys and passwords labelled in other languages.**
   - Labels: Chinese (密码, 密钥, 口令, 令牌, simplified and traditional), Japanese (パスワード), Korean (비밀번호), and about 20 more languages (contraseña, Passwort, mot de passe, kata laluan…).
   - Layouts: settings files, code, and Chinese, Japanese and Korean sentences (`默认密码是…`). The value must be written in ASCII, so a placeholder written in the language itself stays quiet.

@@ -33,11 +33,58 @@ class SecretMatch:
     end: int
 
 
+_LEAD_LITERAL = re.compile(r"\\b\(((?:[A-Za-z0-9_])(?:[A-Za-z0-9_-]|\\[.~-])+)")
+
+
+def _one_branch(pattern: str, start: int) -> bool:
+    """True when the group opened just before `start` has no top-level `|`."""
+    depth, i = 0, start
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "[":
+            i += 2 if pattern[i + 1:i + 2] == "]" else 1
+            while i < len(pattern) and pattern[i] != "]":
+                i += 2 if pattern[i] == "\\" else 1
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            if depth == 0:
+                return True
+            depth -= 1
+        elif c == "|" and depth == 0:
+            return False
+        i += 1
+    return False
+
+
+def _fast_edge(pattern: str) -> str:
+    """Move a leading word-edge check behind a key's fixed opening letters.
+
+    Python's re jumps straight to a pattern's fixed opening letters, but only when the pattern starts with them: a
+    leading \\b turns that off and makes the search about 20 times slower on big files. "(ghp_(?<!\\wghp_)..." finds
+    exactly what "\\b(ghp_..." finds.
+    """
+    m = _LEAD_LITERAL.match(pattern)
+    if not m or not _one_branch(pattern, 3):
+        return pattern
+    lit, end = m.group(1), m.end()
+    if pattern[end:end + 1] in ("?", "*", "+", "{"):  # the last letter is optional or repeated: leave it in the rest
+        lit, end = lit[:-1], end - 1
+        if lit.endswith("\\"):
+            lit, end = lit[:-1], end - 1
+    if len(lit.replace("\\", "")) < 2:
+        return pattern
+    return "(" + lit + "(?<!\\w" + lit + ")" + pattern[end:]
+
+
 def _r(rule_id: str, name: str, keywords: str, pattern: str, *, unicode: bool = False, **kw: object) -> SecretRule:
     # Keys are ASCII, so word edges are ASCII too: Chinese text runs into a key without a space ("密钥是ghp_…"),
     # and with Unicode edges "是" counts as a letter, so \b found no edge there.
     return SecretRule(rule_id, name, tuple(keywords.split()),  # type: ignore[arg-type]
-                      re.compile(pattern, 0 if unicode else re.ASCII), **kw)
+                      re.compile(pattern if unicode else _fast_edge(pattern), 0 if unicode else re.ASCII), **kw)
 
 
 # Words for "password", "secret key" and "token" in other languages. Chinese, Japanese and Korean labels are often
@@ -90,14 +137,17 @@ def _jwt_role(token: str) -> str:
 SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-private-key", "Private key", "private",
        r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
-    _r("secret-aws-access-key", "AWS access key", "akia asia", r"\b((?:AKIA|ASIA)[A-Z2-7]{16})\b"),
+    _r("secret-aws-access-key", "AWS access key", "akia asia abia acca", r"\b((?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b"),
     _r("secret-github-token", "GitHub token", "ghp_ gho_ ghu_ ghs_ ghr_ github_pat_",
        r"\b(gh[pousr]_[A-Za-z0-9]{36,251}|github_pat_[A-Za-z0-9_]{60,251})\b"),
-    _r("secret-gitlab-token", "GitLab token", "glpat-", r"\b(glpat-[A-Za-z0-9_-]{20,})"),
+    _r("secret-gitlab-token", "GitLab token", "glpat- glcbt- gldt- glffct- glft- glimt- glagent- gloas- glptt- glrt- glsoat- gr1348941 _git" "lab_session=",  # split so other scanners do not read the next lines as a key
+       r"\b(glpat-[A-Za-z0-9_-]{20,}|glcbt-[0-9a-zA-Z]{1,5}_[0-9a-zA-Z_-]{20}|gl(?:dt|ffct|ft|rt|soat)-[0-9a-zA-Z_-]{20,300}"
+       r"|glimt-[0-9a-zA-Z_-]{25}|glagent-[0-9a-zA-Z_-]{50}|gloas-[0-9a-zA-Z_-]{64}|glptt-[0-9a-f]{40}|GR1348941[0-9a-zA-Z_-]{20})(?![\w-])"
+       r"|_git[l]ab_session=([0-9a-f]{32})\b"),
     _r("secret-anthropic-key", "Anthropic API key", "sk-ant-", r"\b(sk-ant-[A-Za-z0-9_-]{32,})"),
     _r("secret-openai-key", "OpenAI API key", "sk-proj- sk-svcacct- t3blbkfj",
        r"\b(sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})"),
-    _r("secret-huggingface-token", "Hugging Face token", "hf_", r"\b(hf_[A-Za-z0-9]{34,})\b"),
+    _r("secret-huggingface-token", "Hugging Face token", "hf_ api_org_", r"\b(hf_[A-Za-z0-9]{34,}|api_org_[A-Za-z]{34})\b"),
     _r("secret-google-api-key", "Google API key", "aiza", r"\b(AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])"),
     _r("secret-slack-token", "Slack token", "xox xapp-", r"\b((?:xox[abeoprs]|xapp)-[A-Za-z0-9-]{20,})"),
     _r("secret-slack-webhook", "Slack webhook URL", "hooks.slack.com",
@@ -123,7 +173,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-npm-token", "npm token", "npm_", r"\b(npm_[A-Za-z0-9]{36})\b"),
     _r("secret-pypi-token", "PyPI token", "pypi-", r"\b(pypi-AgE[A-Za-z0-9_-]{50,})"),
     _r("secret-sendgrid-key", "SendGrid key", "sg.", r"\b(SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})"),
-    _r("secret-digitalocean-token", "DigitalOcean token", "dop_v1_", r"\b(dop_v1_[a-f0-9]{64})\b"),
+    _r("secret-digitalocean-token", "DigitalOcean token", "dop_v1_ doo_v1_ dor_v1_", r"\b(do[por]_v1_[a-f0-9]{64})\b"),
     _r("secret-wireguard-key", "WireGuard private key", "privatekey",
        r"(?im)^\s*PrivateKey\s*=\s*([A-Za-z0-9+/]{43}=)"),
     _r("secret-google-oauth-secret", "Google OAuth client secret", "gocspx-",
@@ -200,9 +250,42 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        r"|\bcurl\b[^\n|;]*?\s(?:-u|--user)\s+[\"']?[^\s:\"'$]{1,64}:([^\s\"'$<>@]{6,100})"
        r"|\bansible_(?:ssh_|become_)?pass(?:word)?\s*[=:]\s*[\"']?([^\s\"'$<>{]{6,100}))",
        severity="warning", generic=True),
+    # More services whose keys carry their own prefix, so they are found with no label next to them.
+    _r("secret-planetscale-token", "PlanetScale token or password", "pscale_", r"\b(pscale_(?:tkn|oauth|pw)_[\w=.-]{32,64})(?![\w=.-])"),
+    _r("secret-databricks-token", "Databricks token", "dapi", r"\b(dapi[a-f0-9]{32}(?:-\d)?)\b"),
+    _r("secret-flyio-token", "Fly.io token", "fo1_ fm1a_ fm1r_ fm2_",
+       r"\b(fo1_[\w-]{43}|fm1[ar]_[A-Za-z0-9+/]{100,}={0,3}|fm2_[A-Za-z0-9+/]{100,}={0,3})(?![\w+/=-])"),
+    _r("secret-heroku-key", "Heroku API key", "hrku-", r"\b(HRKU-AA[0-9a-zA-Z_-]{58})(?![\w-])"),
+    _r("secret-atlassian-token", "Atlassian API token", "atatt3", r"\b(ATATT3[A-Za-z0-9_=-]{180,})"),
+    _r("secret-alibaba-key", "Alibaba Cloud access key", "ltai", r"\b(LTAI[A-Za-z0-9]{20})\b"),
+    _r("secret-artifactory-key", "Artifactory token", "akcp cmvmdgtu", r"\b(AKCp[A-Za-z0-9]{69}|cmVmdGtu[A-Za-z0-9]{56})\b"),
+    _r("secret-1password-secret-key", "1Password account secret key", "a3-",
+       r"\b(A3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5})\b"),
+    _r("secret-aws-bedrock-key", "Amazon Bedrock API key", "absk bedrock-api-key-",
+       r"\b(ABSK[A-Za-z0-9+/]{109,269}={0,2}|bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY2[9]t[A-Za-z0-9+/=%&_-]{20,})"),
+    _r("secret-azure-client-secret", "Azure app client secret", "q~",
+       r"(?<![\w~.-])([A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34})(?![\w~.-])"),
+    _r("secret-cloudflare-origin-key", "Cloudflare Origin CA key", "v1.0-", r"\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})\b"),
+    _r("secret-clojars-token", "Clojars token", "clojars_", r"\b(CLOJARS_[a-z0-9]{60})\b"),
+    _r("secret-dynatrace-token", "Dynatrace token", "dt0c01.", r"\b(dt0c01\.[A-Za-z0-9]{24}\.[A-Za-z0-9]{64})\b"),
+    _r("secret-facebook-token", "Facebook access token", "eaa", r"\b(EAA[B-Z][A-Za-z0-9]{100,})\b"),
+    _r("secret-square-token", "Square access token", "sq0atp- sq0csp- eaaa",
+       r"\b(sq0(?:atp|csp)-[\w-]{22,60}|EAAA[A-Za-z0-9_-]{60})(?![\w-])"),
+    _r("secret-payment-live-key", "Payment or shipping live key", "duffel_live_ shippo_live_ ezak flwseck-",
+       r"\b(duffel_live_[A-Za-z0-9_=-]{43}|shippo_live_[a-fA-F0-9]{40}|EZAK[A-Za-z0-9]{54}|FLWSECK-[a-h0-9]{32}-X)(?![\w=-])"),
+    _r("secret-harness-token", "Harness API token", "pat. sat.",
+       r"\b((?:pat|sat)\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9]{24}\.[A-Za-z0-9]{20})\b"),
+    _r("secret-octopus-key", "Octopus Deploy API key", "api-", r"\b(API-[A-Z0-9]{26})\b"),
+    _r("secret-openshift-token", "OpenShift login token", "sha256~", r"\b(sha256~[\w-]{43})(?![\w-])"),
+    _r("secret-maxmind-key", "MaxMind license key", "_mmk", r"\b([A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk)\b"),
+    _r("secret-devtools-token", "Developer service token", "pnu_ rdme_ rubygems_ ico- tk-us- fio-u- sg" "p_ s-s4t2 p8e-",  # split: other scanners read "sg"+"p_" as a hint
+       r"\b(pnu_[A-Za-z0-9]{36}|rdme_[a-z0-9]{70}|rubygems_[a-f0-9]{48}|ico-[A-Za-z0-9]{32}|tk-us-[\w-]{48}|fio-u-[A-Za-z0-9_=-]{64}"
+       r"|sg[p]_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|s-s4t2(?:ud|af)-[a-f0-9]{64}|p8e-[A-Za-z0-9]{32})(?![\w=-])"),
+    _r("secret-brevo-key", "Brevo (Sendinblue) key", "xkeysib- xsmtpsib-", r"\b(x(?:keysib|smtpsib)-[a-f0-9]{64}-[A-Za-z0-9]{16})\b"),
+    _r("secret-twilio-key", "Twilio API key", "sk", r"\b(SK[0-9a-f]{32})\b"),
     _r("secret-postman-key", "Postman API key", "pmak-", r"\b(PMAK-[a-f0-9]{24}-[a-f0-9]{34})\b"),
-    _r("secret-grafana-token", "Grafana token", "glc_ glsa_",
-       r"\b(glc_[A-Za-z0-9+/]{32,400}={0,2}|glsa_[A-Za-z0-9]{32}_[a-f0-9]{8})(?![A-Za-z0-9+/_])"),
+    _r("secret-grafana-token", "Grafana token", "glc_ glsa_ eyjrijoi",
+       r"\b(eyJrIjoi[A-Za-z0-9]{70,400}={0,3}|glc_[A-Za-z0-9+/]{32,400}={0,2}|glsa_[A-Za-z0-9]{32}_[a-f0-9]{8})(?![A-Za-z0-9+/_])"),
     _r("secret-mapbox-secret", "Mapbox secret token", "sk.eyj", r"\b(sk\.eyJ[A-Za-z0-9_-]{50,}\.[A-Za-z0-9_-]{20,})"),
     _r("secret-age-key", "age private key", "age-secret-key-1", r"\b(AGE-SECRET-KEY-1[0-9A-Z]{58})\b"),
     _r("secret-url-credentials", "Password inside a URL", "://",

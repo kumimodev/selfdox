@@ -1811,3 +1811,77 @@ def test_a_number_written_twice_on_a_line_is_one_finding_and_fully_masked(engine
     line = '<a href="tel:(+86) 13827946153">(+86) 138-279-46153</a> 手机\n'
     (phone,) = engine.scan_text("resume.html", line)[0]
     assert "2794" not in phone.snippet and "279-46" not in phone.snippet
+
+
+# Round 9: more services whose keys carry their own prefix, found with no label next to them.
+_MIX = "Qx7Lm2Pz9Rt4Wv8Ny1Bc6Hd3Jf5Gk0Ls2Mq7Np4Xr9Sz1Tu6Vw3Ya8Zb5Cd0EhKjUo"  # made-up, not sequential
+_HEX = "3f9a1c7e5b2d0e4f"  # made-up hex
+
+
+def _mix(n: int) -> str:
+    return (_MIX * (n // len(_MIX) + 1))[:n]
+
+
+def _hex(n: int) -> str:
+    return (_HEX * (n // len(_HEX) + 1))[:n]
+
+
+_UPPER = "QX7LM2PZ9RT4WV8NY1BC6HD3JF5GK0LS2MQ7NP4XR9SZ"
+
+
+@pytest.mark.parametrize("key,rule", [  # benign unit-test mocks shaped like each service's keys, built at run time
+    ("glcbt-" + "64" + "_" + _mix(20), "secret-gitlab-token"),
+    ("gldt-" + _mix(20), "secret-gitlab-token"),
+    ("glrt-" + _mix(20), "secret-gitlab-token"),
+    ("gloas-" + _mix(64), "secret-gitlab-token"),
+    ("glptt-" + _hex(40), "secret-gitlab-token"),
+    ("GR1348941" + _mix(20), "secret-gitlab-token"),
+    ("pscale_" + "tkn_" + _mix(40), "secret-planetscale-token"),
+    ("pscale_" + "pw_" + _mix(40), "secret-planetscale-token"),
+    ("dapi" + _hex(32), "secret-databricks-token"),
+    ("doo_" + "v1_" + _hex(64), "secret-digitalocean-token"),
+    ("fo1_" + _mix(43), "secret-flyio-token"),
+    ("fm2_" + _mix(120), "secret-flyio-token"),
+    ("HRKU-" + "AA" + _mix(58), "secret-heroku-key"),
+    ("ATATT3" + _mix(186), "secret-atlassian-token"),
+    ("LTAI" + _mix(20), "secret-alibaba-key"),
+    ("AKCp" + _mix(69), "secret-artifactory-key"),
+    ("A3-" + _UPPER[:6] + "-" + _UPPER[6:17] + "-" + _UPPER[17:22] + "-" + _UPPER[22:27] + "-" + _UPPER[27:32],
+     "secret-1password-secret-key"),
+    ("ABSK" + _mix(130), "secret-aws-bedrock-key"),
+    ("Qx7" + "8Q~" + _mix(34), "secret-azure-client-secret"),
+    ("v1.0-" + _hex(24) + "-" + _hex(146), "secret-cloudflare-origin-key"),
+    ("CLOJARS_" + _mix(60).lower(), "secret-clojars-token"),
+    ("dt0c01." + _mix(24) + "." + _mix(64), "secret-dynatrace-token"),
+    ("EAAG" + _mix(120), "secret-facebook-token"),
+    ("sq0atp-" + _mix(22), "secret-square-token"),
+    ("shippo_" + "live_" + _hex(40), "secret-payment-live-key"),
+    ("EZAK" + _mix(54), "secret-payment-live-key"),
+    ("pat." + _mix(22) + "." + _mix(24) + "." + _mix(20), "secret-harness-token"),
+    ("API-" + _UPPER[:26], "secret-octopus-key"),
+    ("sha256~" + _mix(43), "secret-openshift-token"),
+    (_mix(6) + "_" + _mix(29) + "_mmk", "secret-maxmind-key"),
+    ("pnu_" + _mix(36), "secret-devtools-token"),
+    ("rubygems_" + _hex(48), "secret-devtools-token"),
+    ("sgp_" + _hex(16) + "_" + _hex(40), "secret-devtools-token"),
+    ("xkeysib-" + _hex(64) + "-" + _mix(16), "secret-brevo-key"),
+    ("SK" + _hex(32), "secret-twilio-key"),
+    ("api_org_" + "QxLmPzRtWvNyBcHdJfGkLsMqNpXrSzTuVw", "secret-huggingface-token"),
+    ("ACCA" + "QX7LM2PZ3RT4WV6N", "secret-aws-access-key"),
+])
+def test_more_prefixed_keys_are_found_without_a_label(engine, key: str, rule: str) -> None:
+    findings, _ = engine.scan_text("app.py", f'client = connect("{key}")\n')
+    assert rules(findings).get(rule) in ("error", "warning"), rules(findings)
+    assert all(key[8:30] not in f.snippet for f in findings)
+
+
+@pytest.mark.parametrize("key", [  # test-mode keys stay quiet, like Stripe's sk_test_
+    "shippo_" + "test_" + _hex(40),
+    "duffel_" + "test_" + _mix(43),
+    "EZTK" + _mix(54),
+    "sha256~" + "abc",  # too short to be a login token
+    "API-" + "DOCUMENTATION",  # an ordinary word
+])
+def test_test_mode_and_lookalike_prefixes_stay_quiet(engine, key: str) -> None:
+    findings, _ = engine.scan_text("app.py", f'client = connect("{key}")\n')
+    assert not [f for f in findings if f.severity in ("error", "warning")]
