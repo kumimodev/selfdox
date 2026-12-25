@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.4
 
 ### Added
 - **National ID numbers for 18 more countries.** India (Aadhaar and PAN), Brazil (CPF), Canada (SIN), the Netherlands (BSN), Poland (PESEL), Spain (DNI/NIE), Italy (codice fiscale), France (NIR), Belgium, Sweden (personnummer), Hong Kong (HKID), Thailand, Indonesia (NIK), Australia (TFN), Mexico (CURP), Germany (Steuer-ID), South Africa and the UK (National Insurance number). Before, only Singapore, Malaysia, China, Taiwan, the US, Korea and Japan were known.

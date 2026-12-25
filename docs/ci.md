@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }   # give it every old commit
-      - uses: kumimodev/selfdox@v3.2.3
+      - uses: kumimodev/selfdox@v3.2.4
 ```
 
 What you get:
@@ -43,7 +43,7 @@ Repeats count once: one address in 40 files is one problem to fix.
 step:
 
 ```yaml
-      - uses: kumimodev/selfdox@v3.2.3
+      - uses: kumimodev/selfdox@v3.2.4
         id: selfdox
         with: { fail-on: none }
       - run: echo "Privacy grade ${{ steps.selfdox.outputs.grade }}"
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: kumimodev/selfdox@v3.2.3
+      - uses: kumimodev/selfdox@v3.2.4
         with: { comment: true }
 ```
 
@@ -78,7 +78,7 @@ permissions:
 steps:
   - uses: actions/checkout@v7
     with: { fetch-depth: 0 }
-  - uses: kumimodev/selfdox@v3.2.3
+  - uses: kumimodev/selfdox@v3.2.4
     with: { upload-sarif: true }
 ```
 
