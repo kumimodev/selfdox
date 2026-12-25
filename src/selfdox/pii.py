@@ -26,6 +26,8 @@ class PiiRule:
     pattern: re.Pattern[str]
     valid: Callable[[str], bool]
     context: re.Pattern[str] | None = None  # must match on the same line
+    standalone: bool = False  # the context word must stand on its own, not inside a code name
+    hints: tuple[str, ...] = ()  # plain lowercase words, one of which must be in the file: much cheaper than the regex
 
 
 @dataclass(frozen=True)
@@ -150,8 +152,219 @@ def valid_my_number(value: str) -> bool:
     return check == int(d[11])
 
 
-def _rule(rule_id: str, name: str, severity: str, pattern: str, valid: Callable[[str], bool], context: str = "") -> PiiRule:
-    return PiiRule(rule_id, name, severity, re.compile(pattern), valid, re.compile(context) if context else None)
+# National ID numbers for more countries. Each must pass its own check digit (or, with no check digit, carry a real
+# birth date) and sit next to the word people use for it. Well-known sample numbers from official docs are left out.
+_SAMPLE_IDS = {"11144477735", "046454286", "111222333", "123456782", "44051401359", "12345678Z", "A1234563",
+               "RSSMRA85T10A562S", "8001015009087", "86095742719", "2550814168025", "8112189876", "199001011234"}
+
+
+def _boring(d: str) -> bool:
+    return len(set(d)) < 3 or any(run in d for run in ("1234567", "2345678", "3456789", "9876543", "0000000"))
+
+
+def _luhn(d: str) -> bool:
+    total = sum(int(c) if i % 2 == 0 else sum(divmod(int(c) * 2, 10)) for i, c in enumerate(reversed(d)))
+    return total % 10 == 0
+
+
+_VERHOEFF_D = ((0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 2, 3, 4, 0, 6, 7, 8, 9, 5), (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+               (3, 4, 0, 1, 2, 8, 9, 5, 6, 7), (4, 0, 1, 2, 3, 9, 5, 6, 7, 8), (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+               (6, 5, 9, 8, 7, 1, 0, 4, 3, 2), (7, 6, 5, 9, 8, 2, 1, 0, 4, 3), (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+               (9, 8, 7, 6, 5, 4, 3, 2, 1, 0))
+_VERHOEFF_P = ((0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (1, 5, 7, 6, 2, 8, 3, 0, 9, 4), (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+               (8, 9, 1, 6, 0, 4, 3, 5, 2, 7), (9, 4, 5, 3, 1, 2, 6, 8, 7, 0), (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+               (2, 7, 9, 3, 8, 0, 6, 4, 1, 5), (7, 0, 4, 6, 9, 1, 3, 2, 5, 8))
+
+
+def valid_aadhaar(value: str) -> bool:
+    """India's Aadhaar: 12 digits, Verhoeff check digit."""
+    d = _digits(value)
+    if len(d) != 12 or d[0] in "01" or _boring(d):
+        return False
+    c = 0
+    for i, n in enumerate(reversed(d)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][int(n)]]
+    return c == 0
+
+
+def valid_pan(value: str) -> bool:
+    return value not in ("ABCDE1234F", "AAAPA1234A") and "1234" not in value
+
+
+def valid_cpf(value: str) -> bool:
+    """Brazil's CPF: two check digits."""
+    d = _digits(value)
+    if len(d) != 11 or _boring(d) or d in _SAMPLE_IDS:
+        return False
+    n = [int(c) for c in d]
+    first = sum(n[i] * (10 - i) for i in range(9)) * 10 % 11 % 10
+    second = sum(n[i] * (11 - i) for i in range(10)) * 10 % 11 % 10
+    return n[9] == first and n[10] == second
+
+
+def valid_sin(value: str) -> bool:
+    """Canada's Social Insurance Number: Luhn."""
+    d = _digits(value)
+    return len(d) == 9 and d[0] not in "08" and not _boring(d) and d not in _SAMPLE_IDS and _luhn(d)
+
+
+def valid_bsn(value: str) -> bool:
+    """The Netherlands' BSN: the eleven test."""
+    d = _digits(value)
+    if len(d) != 9 or _boring(d) or d in _SAMPLE_IDS:
+        return False
+    return (sum(int(d[i]) * (9 - i) for i in range(8)) - int(d[8])) % 11 == 0
+
+
+def valid_pesel(value: str) -> bool:
+    """Poland's PESEL: a birth date (the month carries the century) and a check digit."""
+    d = _digits(value)
+    if len(d) != 11 or _boring(d) or d in _SAMPLE_IDS:
+        return False
+    month = int(d[2:4])
+    century = {0: 1900, 1: 2000, 2: 2100, 3: 2200, 4: 1800}.get(month // 20)
+    if century is None or not _valid_date(century + int(d[:2]), month % 20, int(d[4:6])):
+        return False
+    total = sum(int(c) * w for c, w in zip(d[:10], (1, 3, 7, 9, 1, 3, 7, 9, 1, 3), strict=True))
+    return (10 - total % 10) % 10 == int(d[10])
+
+
+def valid_dni(value: str) -> bool:
+    """Spain's DNI or NIE: the check letter."""
+    v = value.upper().replace("-", "").replace(" ", "")
+    if v in _SAMPLE_IDS or _boring(v[:-1]):
+        return False
+    number = (str("XYZ".index(v[0])) + v[1:-1]) if v[0] in "XYZ" else v[:-1]
+    return "TRWAGMYFPDXBNJZSQVHLCKE"[int(number) % 23] == v[-1]
+
+
+_CF_ODD = dict(zip("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                   (1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18, 20, 11, 3, 6, 8, 12,
+                    14, 16, 10, 22, 25, 24, 23), strict=True))
+
+
+def valid_codice_fiscale(value: str) -> bool:
+    """Italy's codice fiscale: the check letter."""
+    v = value.upper()
+    if v in _SAMPLE_IDS:
+        return False
+    total = sum(_CF_ODD[c] if i % 2 == 0 else (int(c) if c.isdigit() else ord(c) - 65) for i, c in enumerate(v[:15]))
+    return chr(65 + total % 26) == v[15]
+
+
+def valid_nir(value: str) -> bool:
+    """France's social security number (NIR): a real month and the two-digit key."""
+    d = _digits(value)
+    if len(d) != 15 or _boring(d) or d[:13] in _SAMPLE_IDS:
+        return False
+    month = int(d[3:5])
+    return (1 <= month <= 12 or 20 <= month <= 42 or 50 <= month <= 99) and 97 - int(d[:13]) % 97 == int(d[13:])
+
+
+def valid_belgian_nn(value: str) -> bool:
+    """Belgium's national register number: a birth date and the mod-97 check (born from 2000: with a 2 in front)."""
+    d = _digits(value)
+    if len(d) != 11 or _boring(d):
+        return False
+    base, check = int(d[:9]), int(d[9:])
+    return check in (97 - base % 97, 97 - (2_000_000_000 + base) % 97) and int(d[2:4]) <= 12
+
+
+def valid_personnummer(value: str) -> bool:
+    """Sweden's personnummer: a birth date and Luhn over the last ten digits."""
+    d = _digits(value)[-10:]
+    if len(d) != 10 or _boring(d) or d in _SAMPLE_IDS or not 1 <= int(d[2:4]) <= 12:
+        return False
+    return 1 <= int(d[4:6]) <= 91 and _luhn(d)
+
+
+def valid_hkid(value: str) -> bool:
+    """Hong Kong ID: one or two letters, six digits and a check character."""
+    v = re.sub(r"[()\s]", "", value.upper())
+    if v in _SAMPLE_IDS or _boring(v[-7:-1]):
+        return False
+    body, check = v[:-1], v[-1]
+    if len(body) == 7:
+        body = " " + body
+    vals = [36 if c == " " else (ord(c) - 55 if c.isalpha() else int(c)) for c in body]
+    rem = sum(x * w for x, w in zip(vals, range(9, 1, -1), strict=True)) % 11
+    want = "0" if rem == 0 else ("A" if rem == 1 else str(11 - rem))
+    return want == check
+
+
+def valid_thai_id(value: str) -> bool:
+    """Thailand's national ID: 13 digits with a check digit."""
+    d = _digits(value)
+    if len(d) != 13 or d[0] in "09" or _boring(d):
+        return False
+    return (11 - sum(int(d[i]) * (13 - i) for i in range(12)) % 11) % 10 == int(d[12])
+
+
+def valid_nik(value: str) -> bool:
+    """Indonesia's NIK: no check digit, but a birth date inside (women's day plus 40)."""
+    d = _digits(value)
+    if len(d) != 16 or _boring(d):
+        return False
+    day, month = int(d[6:8]), int(d[8:10])
+    return (1 <= day <= 31 or 41 <= day <= 71) and 1 <= month <= 12 and d[12:] != "0000"
+
+
+def valid_tfn(value: str) -> bool:
+    """Australia's tax file number: weighted check."""
+    d = _digits(value)
+    if len(d) != 9 or _boring(d) or d in _SAMPLE_IDS:
+        return False
+    return sum(int(c) * w for c, w in zip(d, (1, 4, 3, 7, 5, 8, 6, 9, 10), strict=True)) % 11 == 0
+
+
+_CURP_CHARS = "0123456789ABCDEFGHIJKLMNÑOPQRSTUVWXYZ"
+
+
+def valid_curp(value: str) -> bool:
+    """Mexico's CURP: a birth date and the check digit."""
+    v = value.upper()
+    if not _valid_date(1900 + int(v[4:6]), int(v[6:8]), int(v[8:10])) and not _valid_date(2000 + int(v[4:6]), int(v[6:8]), int(v[8:10])):
+        return False
+    total = sum(_CURP_CHARS.index(c) * (18 - i) for i, c in enumerate(v[:17]))
+    return (10 - total % 10) % 10 == int(v[17])
+
+
+def valid_steuer_id(value: str) -> bool:
+    """Germany's tax ID (Steuer-ID): ISO 7064 MOD 11,10 check digit."""
+    d = _digits(value)
+    if len(d) != 11 or d[0] == "0" or _boring(d) or d in _SAMPLE_IDS:
+        return False
+    product = 10
+    for c in d[:10]:
+        s = (int(c) + product) % 10 or 10
+        product = s * 2 % 11
+    return (11 - product) % 10 == int(d[10])
+
+
+def valid_sa_id(value: str) -> bool:
+    """South Africa's ID number: a birth date and Luhn."""
+    d = _digits(value)
+    if len(d) != 13 or _boring(d) or d in _SAMPLE_IDS or d[10] not in "01":
+        return False
+    return 1 <= int(d[2:4]) <= 12 and 1 <= int(d[4:6]) <= 31 and _luhn(d)
+
+
+def valid_uk_nino(value: str) -> bool:
+    """UK National Insurance number: no check digit, so only the letters that are never issued are ruled out."""
+    v = value.upper().replace(" ", "")
+    return v[:2] not in ("BG", "GB", "NK", "KN", "TN", "NT", "ZZ") and v[2:8] not in ("123456", "000000") and not _boring(v[2:8])
+
+
+def _rule(rule_id: str, name: str, severity: str, pattern: str, valid: Callable[[str], bool], context: str = "",
+          *, standalone: bool = False) -> PiiRule:
+    return PiiRule(rule_id, name, severity, re.compile(pattern), valid, re.compile(context) if context else None, standalone)
+
+
+def _id(rule_id: str, name: str, pattern: str, valid: Callable[[str], bool], context: str, hints: str) -> PiiRule:
+    rule = _rule(rule_id, name, "error", pattern, valid, context, standalone=True)
+    # No plain words: the ID mixes letters and digits, so it is woken by _WORDY_KEYS only, never by the digit hint.
+    return PiiRule(rule.rule_id, rule.name, rule.severity, rule.pattern, rule.valid, rule.context, True,
+                   tuple(hints.split("|")) if hints else ("\x00",))
 
 
 PII_RULES: tuple[PiiRule, ...] = (
@@ -192,6 +405,53 @@ PII_RULES: tuple[PiiRule, ...] = (
           r"(?<![\w-])\d{6}-[1-4]\d{6}(?![\w-])", valid_korea_rrn, r"주민등록번호|주민번호|resident registration|\brrn\b"),
     _rule("personal-id-japan", "Japanese My Number", "error",
           r"(?<![\w-])\d{4}[ -]?\d{4}[ -]?\d{4}(?![\w-])", valid_my_number, r"マイナンバー|個人番号|my ?number"),
+    # National ID numbers for more countries: each needs its check digit (or a real birth date) and its usual name nearby.
+    _id("personal-id-india", "Indian Aadhaar number",
+          r"(?<![\w-])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w-])", valid_aadhaar, r"(?i)aadhaa?r|आधार|\buidai\b", "aadha|आधार"),
+    _id("personal-id-india", "Indian PAN (tax ID)",
+          r"(?<![A-Za-z0-9])[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z](?![A-Za-z0-9])", valid_pan,
+          r"(?i)\bpan\s*(?:no\.?|number|card|:)|permanent account number", ""),
+    _id("personal-id-brazil", "Brazilian CPF",
+          r"(?<![\w.-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\w.-])", valid_cpf, r"(?i)\bcpf\b", "cpf"),
+    _id("personal-id-canada", "Canadian Social Insurance Number",
+          r"(?<![\w-])\d{3}[ -]?\d{3}[ -]?\d{3}(?![\w-])", valid_sin, r"(?i)\bsin\s*(?:no\.?|number|#|:)|social insurance|assurance sociale", "surance|sin n|sin:|sin #"),
+    _id("personal-id-netherlands", "Dutch BSN",
+          r"(?<![\w.-])(?:\d{9}|\d{4}\.\d{2}\.\d{3})(?![\w.-])", valid_bsn, r"(?i)\bbsn\b|burgerservicenummer|sofi-?nummer", "bsn|nummer"),
+    _id("personal-id-poland", "Polish PESEL", r"(?<![\w-])\d{11}(?![\w-])", valid_pesel, r"(?i)\bpesel\b", "pesel"),
+    _id("personal-id-spain", "Spanish DNI/NIE",
+          r"(?<![A-Za-z0-9])(?:\d{8}|[XYZ]-?\d{7})-?[A-HJ-NP-TV-Z](?![A-Za-z0-9])", valid_dni,
+          r"(?i)\bdni\b|\bnie\b|\bnif\b|documento nacional", "dni|nie|nif|documento nacional"),
+    _id("personal-id-italy", "Italian codice fiscale",
+          r"(?<![A-Za-z0-9])[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z](?![A-Za-z0-9])", valid_codice_fiscale,
+          r"(?i)codice\s+fiscale|cod\.?\s*fisc\b", ""),
+    _id("personal-id-france", "French social security number (NIR)",
+          r"(?<![\w-])[12] ?\d{2} ?\d{2} ?\d{2} ?\d{3} ?\d{3} ?\d{2}(?![\w-])", valid_nir,
+          r"(?i)s[ée]curit[ée]\s+sociale|\bnir\b|num[ée]ro\s+de\s+s[ée]cu|\binsee\b|carte\s+vitale", "sociale|nir|écu|secu|insee|vitale"),
+    _id("personal-id-belgium", "Belgian national register number",
+          r"(?<![\w.-])\d{2}\.?\d{2}\.?\d{2}-?\d{3}\.?\d{2}(?![\w.-])", valid_belgian_nn,
+          r"(?i)rijksregister(?:nummer)?|registre\s+national|national\s+(?:register|number)|num[ée]ro\s+national|\binsz\b|\bniss\b", "rijksregister|registre|national|insz|niss"),
+    _id("personal-id-sweden", "Swedish personnummer",
+          r"(?<![\w-])(?:19|20)?\d{6}[-+]?\d{4}(?![\w-])", valid_personnummer, r"(?i)personnummer|samordningsnummer", "nummer"),
+    _id("personal-id-hong-kong", "Hong Kong ID",
+          r"(?<![A-Za-z0-9])[A-Z]{1,2}\d{6} ?\(?[0-9A]\)?(?![A-Za-z0-9])", valid_hkid,
+          r"(?i)\bhkid\b|香港身份證|身份證號碼|hong\s+kong\s+id(?:entity)?(?:\s+card)?\b", ""),
+    _id("personal-id-thailand", "Thai national ID",
+          r"(?<![\w-])\d[ -]?\d{4}[ -]?\d{5}[ -]?\d{2}[ -]?\d(?![\w-])", valid_thai_id,
+          r"(?i)บัตรประชาชน|เลขประจำตัวประชาชน|thai\s+(?:national\s+)?id|citizen\s+id", "thai|citizen|เลขประจำตัว|บัตรประชาชน"),
+    _id("personal-id-indonesia", "Indonesian NIK", r"(?<![\w-])\d{16}(?![\w-])", valid_nik,
+          r"(?i)\bnik\b|nomor\s+induk\s+kependudukan|\bktp\b", "nik|ktp|nomor induk"),
+    _id("personal-id-australia", "Australian tax file number",
+          r"(?<![\w-])\d{3} ?\d{3} ?\d{3}(?![\w-])", valid_tfn, r"(?i)\btfn\b|tax\s+file\s+number", "tfn|tax file"),
+    _id("personal-id-mexico", "Mexican CURP",
+          r"(?<![A-Za-z0-9])[A-Z]{4}\d{6}[HMX][A-Z]{5}[0-9A-Z]\d(?![A-Za-z0-9])", valid_curp, r"(?i)\bcurp\b", ""),
+    _id("personal-id-germany", "German tax ID (Steuer-ID)",
+          r"(?<![\w-])[1-9]\d ?\d{3} ?\d{3} ?\d{3}(?![\w-])", valid_steuer_id,
+          r"(?i)steuer-?\s?id|steuer(?:liche)?\s*identifikationsnummer|\bidnr\b|tax\s+id", "steuer|idnr|tax id"),
+    _id("personal-id-south-africa", "South African ID number", r"(?<![\w-])\d{13}(?![\w-])", valid_sa_id,
+          r"(?i)south\s+african?\b|\b(?:sa|rsa)\s*id\b", "africa|sa id|said"),
+    _id("personal-id-uk", "UK National Insurance number",
+          r"(?<![A-Za-z0-9])[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![A-Za-z0-9])", valid_uk_nino,
+          r"(?i)national\s+insurance|\bnino\b|\bni\s*(?:no\b\.?|number\b)", ""),
     # A home address introduced as one, in Chinese, Japanese or Korean: it needs a house or flat number to count.
     _rule("personal-address", "Home address", "warning",
           r"(?:家庭住址|家庭地址|现住址|現住址|居住地址|我住在|我家住在|我家在|自宅住所|住所|자택\s*주소|집\s*주소)\s*[：:]?\s*"
@@ -253,6 +513,12 @@ _WORDY_KEYS: dict[str, tuple[str, ...]] = {
     "personal-address-singapore": ("blk", "block"),
     "personal-home-location": ("home", "house", "flat", "apartment", "place"),
     "personal-address": ("live at", "address", "住址", "地址", "我住在", "我家", "住所", "주소"),
+    # IDs that mix letters and digits, so they have fewer than seven digits in a row.
+    "personal-id-india": ("pan no", "pan number", "pan card", "pan:", "permanent account"),
+    "personal-id-italy": ("codice", "fisc"),
+    "personal-id-hong-kong": ("hkid", "身份證", "hong kong id"),
+    "personal-id-mexico": ("curp",),
+    "personal-id-uk": ("national insurance", "nino", "ni no", "ni number"),
 }
 
 
@@ -269,15 +535,31 @@ def _rules_by_hint(text: str, numbers: bool) -> tuple[PiiRule, ...]:
     wifi = _WIFI_HINT.search(text) is not None
     if not numbers and not wifi and not _MAC_HINT.search(text):
         return ()
+    low = text.lower()
     return tuple(r for r in PII_RULES if r.rule_id != "personal-email"
                  and (numbers or r.rule_id in ("personal-mac-address", "personal-wifi-name"))
-                 and (wifi or r.rule_id != "personal-wifi-name") and r.pattern.search(text) and (r.context is None or r.context.search(text)))
+                 and (wifi or r.rule_id != "personal-wifi-name") and (not r.hints or any(h in low for h in r.hints))
+                 and r.pattern.search(text) and (r.context is None or r.context.search(text)))
+
+
+def _labelled(context: re.Pattern[str], line: str) -> bool:
+    """The telling word stands on its own: not inside a code name such as validatePersonnummer( or CodiceFiscale.from."""
+    pos = 0
+    while (m := context.search(line, pos)) is not None:
+        pos = m.start() + 1
+        before, after = line[m.start() - 1:m.start()], line[m.end():m.end() + 2]
+        if (before and (before.isascii() and (before.isalnum() or before in "_$@"))) or (
+                after[:1].isascii() and (after[:1].isalnum() or after[:1] in "_(")) or after in ("->", "::") or (
+                after[:1] == "." and after[1:2].isascii() and after[1:2].isalpha()):
+            continue
+        return True
+    return False
 
 
 def find_pii(line: str, rules: tuple[PiiRule, ...] = PII_RULES) -> Iterator[PiiMatch]:
     taken: set[int] = set()
     for rule in rules:
-        if rule.context and not rule.context.search(line):
+        if rule.context and not (_labelled(rule.context, line) if rule.standalone else rule.context.search(line)):
             continue
         for m in rule.pattern.finditer(line):
             if m.start() not in taken and rule.valid(m.group(0)):

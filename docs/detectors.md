@@ -82,6 +82,24 @@ ID numbers are only reported when their check digit is valid.
 | `personal-phone` | warns | Phone number |
 | `personal-id-korea` | blocks | Korean resident registration number |
 | `personal-id-japan` | blocks | Japanese My Number |
+| `personal-id-india` | blocks | Indian PAN (tax ID) |
+| `personal-id-brazil` | blocks | Brazilian CPF |
+| `personal-id-canada` | blocks | Canadian Social Insurance Number |
+| `personal-id-netherlands` | blocks | Dutch BSN |
+| `personal-id-poland` | blocks | Polish PESEL |
+| `personal-id-spain` | blocks | Spanish DNI/NIE |
+| `personal-id-italy` | blocks | Italian codice fiscale |
+| `personal-id-france` | blocks | French social security number (NIR) |
+| `personal-id-belgium` | blocks | Belgian national register number |
+| `personal-id-sweden` | blocks | Swedish personnummer |
+| `personal-id-hong-kong` | blocks | Hong Kong ID |
+| `personal-id-thailand` | blocks | Thai national ID |
+| `personal-id-indonesia` | blocks | Indonesian NIK |
+| `personal-id-australia` | blocks | Australian tax file number |
+| `personal-id-mexico` | blocks | Mexican CURP |
+| `personal-id-germany` | blocks | German tax ID (Steuer-ID) |
+| `personal-id-south-africa` | blocks | South African ID number |
+| `personal-id-uk` | blocks | UK National Insurance number |
 | `personal-address` | warns | Home address |
 | `personal-birth-date` | warns | Date of birth |
 | `personal-passport` | warns | Passport number |

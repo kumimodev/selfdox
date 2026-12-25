@@ -1885,3 +1885,133 @@ def test_more_prefixed_keys_are_found_without_a_label(engine, key: str, rule: st
 def test_test_mode_and_lookalike_prefixes_stay_quiet(engine, key: str) -> None:
     findings, _ = engine.scan_text("app.py", f'client = connect("{key}")\n')
     assert not [f for f in findings if f.severity in ("error", "warning")]
+
+
+# Round 9: national ID numbers for 18 more countries. Every value below is a benign unit-test mock made up here, with
+# its check digit computed at run time; none belongs to a real person.
+def _luhn_digit(body: str) -> str:
+    total = sum(int(c) if i % 2 else sum(divmod(int(c) * 2, 10)) for i, c in enumerate(reversed(body)))
+    return str(-total % 10)
+
+
+def _verhoeff_digit(body: str) -> str:
+    from selfdox.pii import _VERHOEFF_D as d
+    from selfdox.pii import _VERHOEFF_P as p
+    inv = (0, 4, 3, 2, 1, 5, 6, 7, 8, 9)
+    c = 0
+    for i, n in enumerate(reversed(body)):
+        c = d[c][p[(i + 1) % 8][int(n)]]
+    return str(inv[c])
+
+
+def _cpf(body: str) -> str:
+    n = [int(c) for c in body]
+    n.append(sum(n[i] * (10 - i) for i in range(9)) * 10 % 11 % 10)
+    n.append(sum(n[i] * (11 - i) for i in range(10)) * 10 % 11 % 10)
+    return "".join(map(str, n))
+
+
+def _bsn(body: str) -> str:  # pick the last digit that passes the eleven test
+    return next(body + str(x) for x in range(10) if (sum(int(body[i]) * (9 - i) for i in range(8)) - x) % 11 == 0)
+
+
+def _pesel(body: str) -> str:
+    total = sum(int(c) * w for c, w in zip(body, (1, 3, 7, 9, 1, 3, 7, 9, 1, 3), strict=True))
+    return body + str((10 - total % 10) % 10)
+
+
+def _nir(body13: str) -> str:
+    return body13 + f"{97 - int(body13) % 97:02d}"
+
+
+def _thai(body: str) -> str:
+    return body + str((11 - sum(int(body[i]) * (13 - i) for i in range(12)) % 11) % 10)
+
+
+def _steuer(body: str) -> str:
+    product = 10
+    for c in body:
+        product = ((int(c) + product) % 10 or 10) * 2 % 11
+    return body + str((11 - product) % 10)
+
+
+def _cf(body15: str) -> str:
+    from selfdox.pii import _CF_ODD
+    total = sum(_CF_ODD[c] if i % 2 == 0 else (int(c) if c.isdigit() else ord(c) - 65) for i, c in enumerate(body15))
+    return body15 + chr(65 + total % 26)
+
+
+def _curp(body17: str) -> str:
+    chars = "0123456789ABCDEFGHIJKLMNÑOPQRSTUVWXYZ"
+    total = sum(chars.index(c) * (18 - i) for i, c in enumerate(body17))
+    return body17 + str((10 - total % 10) % 10)
+
+
+def _hkid(body: str) -> str:  # one letter + six digits
+    vals = [36] + [ord(body[0]) - 55] + [int(c) for c in body[1:]]
+    rem = sum(x * w for x, w in zip(vals, range(9, 1, -1), strict=True)) % 11
+    return f"{body}({'0' if rem == 0 else 'A' if rem == 1 else 11 - rem})"
+
+
+def _tfn() -> str:  # first 9-digit number from a made-up start that passes the weighted check
+    n = 758_294_160
+    while sum(int(c) * w for c, w in zip(str(n), (1, 4, 3, 7, 5, 8, 6, 9, 10), strict=True)) % 11:
+        n += 1
+    return f"{str(n)[:3]} {str(n)[3:6]} {str(n)[6:]}"
+
+
+def _belgian(body9: str) -> str:
+    return f"{body9[:2]}.{body9[2:4]}.{body9[4:6]}-{body9[6:9]}.{97 - int(body9) % 97:02d}"
+
+
+_DNI_BODY = "48291736"
+
+
+@pytest.mark.parametrize("line,rule", [
+    ("Aadhaar: " + (lambda b: f"{b[:4]} {b[4:8]} {b[8:]}" + _verhoeff_digit(b))("73920586142"), "personal-id-india"),
+    ("PAN card: BQRPK" + "4829" + "M", "personal-id-india"),
+    ("CPF: " + (lambda c: f"{c[:3]}.{c[3:6]}.{c[6:9]}-{c[9:]}")(_cpf("529384716")), "personal-id-brazil"),
+    ("SIN number: " + (lambda b: f"{b[:3]} {b[3:6]} {b[6:8]}" + _luhn_digit(b))("52938471"), "personal-id-canada"),
+    ("BSN: " + _bsn("29384716"), "personal-id-netherlands"),
+    ("PESEL: " + _pesel("8507193846"), "personal-id-poland"),
+    ("DNI: " + _DNI_BODY + "TRWAGMYFPDXBNJZSQVHLCKE"[int(_DNI_BODY) % 23], "personal-id-spain"),
+    ("Codice fiscale: " + _cf("VRDLGU81C14F205"), "personal-id-italy"),
+    ("Numéro de sécurité sociale : " + (lambda n: f"{n[0]} {n[1:3]} {n[3:5]} {n[5:7]} {n[7:10]} {n[10:13]} {n[13:]}")(
+        _nir("1850769381294")), "personal-id-france"),
+    ("Rijksregisternummer (national number): " + _belgian("850719284"), "personal-id-belgium"),
+    ("Personnummer: 850719-" + (lambda b: b[-3:] + _luhn_digit(b))("850719384"), "personal-id-sweden"),
+    ("HKID: " + _hkid("K829473"), "personal-id-hong-kong"),
+    ("เลขประจำตัวประชาชน " + _thai("385071928461"), "personal-id-thailand"),
+    ("NIK: 3174" + "05" + "190785" + "0042", "personal-id-indonesia"),
+    ("TFN: " + _tfn(), "personal-id-australia"),
+    ("CURP: " + _curp("VEGL850719HDFRZS0"), "personal-id-mexico"),
+    ("Steuer-ID: " + _steuer("5829473160"), "personal-id-germany"),
+    ("South African ID: " + (lambda b: b + _luhn_digit(b))("850719529308"), "personal-id-south-africa"),
+    ("National Insurance number: JK 82 94 73 C", "personal-id-uk"),
+])
+def test_more_countries_national_ids_are_found_and_masked(engine, line: str, rule: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    assert rules(findings).get(rule) == "error", (line, rules(findings))
+    digits = re.sub(r"\D", "", line.split(":")[-1])
+    if len(digits) >= 8:
+        assert all(digits[2:-2] not in re.sub(r"\D", "", f.snippet) for f in findings if f.rule_id == rule)
+
+
+@pytest.mark.parametrize("line", [
+    "CPF: " + _cpf("529384716")[:-1] + str((int(_cpf("529384716")[-1]) + 1) % 10),  # wrong check digit
+    "order 52938471" + _cpf("529384716")[-3:],  # no CPF word
+    "BSN: 111222333",  # the sample from official docs
+    "PESEL: 44051401359",  # the textbook example
+    "DNI: 12345678Z",  # the usual example
+    "build id 7392 0586 1428 next to the word aadhaar? no",  # wrong Verhoeff digit
+    "sin(x) = 0.5 * 529 384 715",  # maths, not a number with a SIN label
+    "Codice fiscale: RSSMRA85T10A562S",  # the well-known example
+    "NIK: 3174" + "45" + "190785" + "0000",  # serial 0000
+    "National Insurance number: QQ 12 34 56 C",  # the official placeholder
+    "result = validatePersonnummer('850719-" + "3847')",  # a validator library's own sample: the word is a code name
+    "cf = CodiceFiscale.from('" + _cf("VRDLGU81C14F205") + "')",
+    "p = Personnummer.new('850719-" + "3847')",
+])
+def test_national_id_lookalikes_stay_quiet(engine, line: str) -> None:
+    findings, _ = engine.scan_text("notes/me.md", line)
+    assert not [f for f in findings if f.rule_id.startswith("personal-id")], (line, rules(findings))
