@@ -2266,3 +2266,69 @@ def test_godot_and_apple_signing_passwords(line: str, rule: str | None) -> None:
     findings, _ = engine.scan_text("export_presets.cfg", line + "\n")
     found = [f.rule_id for f in findings if f.rule_id.startswith("secret-")]
     assert found == ([rule] if rule else [])
+
+
+# Round 10: Codex. Its hook events look like Claude Code's, but every file edit is one apply_patch text in
+# tool_input.command. All keys are benign mocks built at run time.
+def _patch(*body: str) -> str:
+    return "\n".join(["*** Begin Patch", *body, "*** End Patch"])
+
+
+@pytest.mark.parametrize("command,why", [
+    (_patch("*** Add File: app.py", f'+TOKEN = "{_AGENT_KEY}"'), "app.py:1: GitHub token"),
+    (_patch("*** Update File: src/a.py", "@@ def f():", "-    return 1", f'+    return "{_AGENT_KEY}"'), "src/a.py:1"),
+    (_patch("*** Add File: notes.md", "+fine", "*** Update File: cfg.py", f"+KEY = '{_AGENT_KEY}'"), "cfg.py:1"),
+    (_patch("*** Update File: .gitignore", "@@", "-.env", " node_modules"), "stops git ignoring .env"),
+    (_patch("*** Add File: .git/hooks/pre-commit", "+exit 0"), "git hook"),
+    (_patch("*** Update File: old.py", "*** Move to: new.py", f'+k = "{_AGENT_KEY}"'), "new.py:1"),
+])
+def test_agent_check_reads_codex_patches(monkeypatch, tmp_path, command: str, why: str) -> None:
+    for tool in ("apply_patch", "Bash"):  # the patch also comes as a heredoc in a shell command
+        text = command if tool == "apply_patch" else f"apply_patch <<'EOF'\n{command}\nEOF"
+        code, err = _agent(monkeypatch, tmp_path, {"hook_event_name": "PreToolUse", "tool_name": tool,
+                                                   "tool_input": {"command": text}})
+        assert code == 2, (tool, err)
+        assert why in err, err
+        assert _AGENT_KEY[6:30] not in err
+        assert err.count("Do not write the value") <= 1
+
+
+def test_agent_check_lets_ordinary_codex_patches_through(monkeypatch, tmp_path) -> None:
+    command = _patch("*** Add File: app.py", '+import os', '+TOKEN = os.environ["GITHUB_TOKEN"]',
+                     "*** Update File: .gitignore", "@@", " .env", "+dist/", "*** Delete File: old.py")
+    code, err = _agent(monkeypatch, tmp_path, {"tool_name": "apply_patch", "tool_input": {"command": command}})
+    assert code == 0, err
+
+
+def test_agent_check_codex_shell_command_around_a_patch_is_checked(monkeypatch, tmp_path) -> None:
+    text = "apply_patch <<'EOF'\n" + _patch("*** Add File: a.txt", "+hi") + "\nEOF\ngit commit -am x --no-verify"
+    code, err = _agent(monkeypatch, tmp_path, {"tool_name": "Bash", "tool_input": {"command": text}})
+    assert code == 2 and "--no-verify" in err
+
+
+def test_parse_patch() -> None:
+    from selfdox.agent_check import parse_patch
+    files = parse_patch(_patch("*** Add File: a.py", "+x = 1", "*** Update File: b.py", "*** Move to: c.py", "@@",
+                               "-old", "+new", " same", "*** Delete File: d.py"))
+    assert [(f.path, f.action, f.added, f.removed) for f in files] == [
+        ("a.py", "Add", ["x = 1"], []), ("c.py", "Update", ["new"], ["old"]), ("d.py", "Delete", [], [])]
+
+
+def test_agent_check_install_for_codex(monkeypatch, tmp_path) -> None:
+    from selfdox import agent_check
+    target = agent_check.settings_path("codex", tmp_path, False)
+    assert target == tmp_path / ".codex" / "hooks.json"
+    assert "added" in agent_check.install(target, agent_check.CODEX_HOOKS)
+    assert "already" in agent_check.install(target, agent_check.CODEX_HOOKS)
+    data = json.loads(target.read_text())
+    assert data["hooks"]["PreToolUse"][0]["matcher"] == "^(Bash|apply_patch)$"
+    assert data["hooks"]["PostToolUse"][0]["hooks"][0]["command"] == "selfdox agent-check"
+    assert agent_check.installed_in([target]) == [target]
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "ch"))
+    assert agent_check.settings_path("codex", tmp_path, True) == tmp_path / "ch" / "hooks.json"
+
+
+def test_agent_check_prints_codex_hooks(capsys) -> None:
+    from selfdox.cli import main
+    assert main(["agent-check", "--print-settings", "--tool", "codex"]) == 0
+    assert "apply_patch" in capsys.readouterr().out

@@ -159,26 +159,92 @@ def check_command(engine: CustomRulesEngine, command: str) -> list[str]:
     return reasons
 
 
-def check_tool_call(config: Config, root: Path, tool: str, tool_input: dict[str, object]) -> Verdict:
-    engine = CustomRulesEngine(config)
-    if tool == "Bash":
-        reasons = check_command(engine, str(tool_input.get("command") or ""))
-        return Verdict(bool(reasons), reasons)
-    raw_path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-    if not raw_path:
-        return Verdict(False, [])
+_PATCH_FILE = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+?)\s*$")
+_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+?)\s*$")
+
+
+@dataclass
+class PatchedFile:
+    path: str
+    action: str  # Add, Update or Delete
+    added: list[str]
+    removed: list[str]
+
+
+def parse_patch(text: str) -> list[PatchedFile]:
+    """The files in a Codex apply_patch text ("*** Begin Patch" ... "*** End Patch"), with the lines each adds and
+    removes. Codex sends every file edit this way, as one text, with no separate path or content."""
+    files: list[PatchedFile] = []
+    current: PatchedFile | None = None
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if m := _PATCH_FILE.match(line):
+            current = PatchedFile(m.group(2), m.group(1), [], [])
+            files.append(current)
+        elif current and (m := _PATCH_MOVE.match(line)):
+            current.path = m.group(1)
+        elif line.startswith("*** "):
+            current = None if line.startswith("*** End Patch") else current
+        elif current and line.startswith("+"):
+            current.added.append(line[1:])
+        elif current and line.startswith("-"):
+            current.removed.append(line[1:])
+    return files
+
+
+def _check_file_change(engine: CustomRulesEngine, root: Path, raw_path: str, old: str, new: str,
+                       added: str) -> list[str]:
+    """What is wrong with one file change: a git hook edited, secrets taken out of .gitignore, keys in the new text."""
     path = Path(raw_path) if Path(raw_path).is_absolute() else root / raw_path
     rel = _relative(path, root)
     reasons: list[str] = []
     if "/.git/hooks/" in "/" + path.as_posix() or rel.startswith(".git/hooks/"):
         reasons.append(f"{rel}: this edit changes a git hook, which is where the leak check runs. Ask the user first.")
     if path.name == ".gitignore":
-        old, new = _removed_text(tool, tool_input, path)
         gone = sorted(line for line in _ignore_lines(old) - _ignore_lines(new) if _SECRET_IGNORE.search(line))
         if gone:
             reasons.append(f"{rel}: this edit stops git ignoring {', '.join(gone[:5])}, so secrets there could be "
                            "committed. Ask the user first.")
-    reasons += check_text(engine, rel, _new_text(tool, tool_input))
+    return reasons + check_text(engine, rel, added)
+
+
+def _check_patch(engine: CustomRulesEngine, root: Path, text: str) -> list[str]:
+    reasons: list[str] = []
+    for f in parse_patch(text):
+        if f.action == "Delete":
+            removed = "\n".join(f.removed)
+            if Path(f.path).name == ".gitignore" and not removed:
+                try:
+                    removed = (root / f.path).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    removed = ""
+            reasons += _check_file_change(engine, root, f.path, removed, "", "")
+            continue
+        added = "\n".join(f.added)
+        reasons += _check_file_change(engine, root, f.path, "\n".join(f.removed), added, added)
+    if any(r == _HOW_TO_FIX for r in reasons):  # one piece of advice at the end, however many files
+        reasons = [r for r in reasons if r != _HOW_TO_FIX] + [_HOW_TO_FIX]
+    return reasons
+
+
+def check_tool_call(config: Config, root: Path, tool: str, tool_input: dict[str, object]) -> Verdict:
+    engine = CustomRulesEngine(config)
+    command = str(tool_input.get("command") or "")
+    if tool == "apply_patch" or (tool == "Bash" and "*** Begin Patch" in command):
+        # Codex: the patch is the command. Check each file it writes; a shell command around it is checked too.
+        reasons = _check_patch(engine, root, command)
+        if tool == "Bash":
+            outside = re.sub(r"(?s)\*\*\* Begin Patch.*?(?:\*\*\* End Patch|$)", "", command)
+            reasons = check_command(engine, outside) + reasons
+        return Verdict(bool(reasons), reasons)
+    if tool == "Bash":
+        reasons = check_command(engine, command)
+        return Verdict(bool(reasons), reasons)
+    raw_path = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+    if not raw_path:
+        return Verdict(False, [])
+    path = Path(raw_path) if Path(raw_path).is_absolute() else root / raw_path
+    old, new = _removed_text(tool, tool_input, path) if path.name == ".gitignore" else ("", "")
+    reasons = _check_file_change(engine, root, raw_path, old, new, _new_text(tool, tool_input))
     return Verdict(bool(reasons), reasons)
 
 
@@ -308,8 +374,38 @@ CLAUDE_SETTINGS = {
 }
 
 
-def install(settings_path: Path) -> str:
-    """Add the hooks to a Claude Code settings file, keeping everything already in it. Returns what happened."""
+# Codex reads .codex/hooks.json (project) or ~/.codex/hooks.json. Its file edits all go through apply_patch.
+CODEX_HOOKS = {
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "^(Bash|apply_patch)$",
+                "hooks": [{"type": "command", "command": _COMMAND, "statusMessage": "selfdox: checking for leaks"}],
+            }
+        ],
+        "PostToolUse": [
+            {
+                "matcher": "^Bash$",
+                "hooks": [{"type": "command", "command": _COMMAND, "statusMessage": "selfdox: checking for leaks"}],
+            }
+        ],
+    }
+}
+SETTINGS = {"claude": CLAUDE_SETTINGS, "codex": CODEX_HOOKS}
+
+
+def settings_path(tool: str, root: Path, is_global: bool) -> Path:
+    """Where each tool keeps the hooks: the project's folder, or the user's own with is_global."""
+    if tool == "codex":
+        home = Path(os.environ["CODEX_HOME"]) if is_global and os.environ.get("CODEX_HOME") else Path.home() / ".codex"
+        return (home if is_global else root / ".codex") / "hooks.json"
+    return (Path.home() if is_global else root) / ".claude" / "settings.json"
+
+
+def install(settings_path: Path, template: dict[str, object] | None = None) -> str:
+    """Add the hooks to a Claude Code settings file (or, with template=CODEX_HOOKS, a Codex hooks.json), keeping
+    everything already in it. Returns what happened."""
+    template = template or CLAUDE_SETTINGS
     if settings_path.exists():
         try:
             data = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
@@ -323,7 +419,7 @@ def install(settings_path: Path) -> str:
     if not isinstance(hooks, dict):
         raise ValueError(f"'hooks' in {settings_path} is not an object; it was left unchanged")
     added = 0
-    for event, wanted in CLAUDE_SETTINGS["hooks"].items():
+    for event, wanted in template["hooks"].items():  # type: ignore[index, union-attr]
         groups = hooks.setdefault(event, [])
         if not isinstance(groups, list):
             raise ValueError(f"'hooks.{event}' in {settings_path} is not a list; it was left unchanged")
@@ -343,7 +439,7 @@ def install(settings_path: Path) -> str:
 
 
 def installed_in(paths: list[Path]) -> list[Path]:
-    """The Claude Code settings files, of those given, that already run the agent check."""
+    """The Claude Code settings or Codex hooks files, of those given, that already run the agent check."""
     found = []
     for path in paths:
         try:

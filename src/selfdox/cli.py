@@ -95,15 +95,18 @@ def _add_setup_parsers(sub: Any) -> None:
     p = sub.add_parser("init", help="Learn your machines, networks and SSH hosts into a private rules file")
     p.add_argument("--dry-run", action="store_true", help="Show what was detected without writing anything")
     p.add_argument("--force", action="store_true", help="Replace an existing file (a .bak copy is kept)")
-    p = sub.add_parser("agent-check", help="Check an AI agent's edit before it is written (Claude Code hook, or stdin)",
-                       description="Reads a Claude Code PreToolUse hook event on stdin and stops edits and commands that "
+    p = sub.add_parser("agent-check", help="Check an AI agent's edit before it is written (Claude Code or Codex hook, or stdin)",
+                       description="Reads a Claude Code or Codex PreToolUse hook event on stdin and stops edits and commands that "
                                    "would write a key or switch the leak checks off (exit 2). With --path, reads the new "
                                    "content of that file on stdin instead; with --shell, a shell command.")
     p.add_argument("--path", default=None, help="Check stdin as the new content of this file (for other tools)")
     p.add_argument("--shell", action="store_true", help="Check stdin as a shell command (for other tools)")
-    p.add_argument("--print-settings", action="store_true", help="Print the Claude Code settings that turn this on")
+    p.add_argument("--print-settings", action="store_true", help="Print the hook settings that turn this on")
     p.add_argument("--install", action="store_true",
-                   help="Add the check to this project's .claude/settings.json (with --global: to ~/.claude/settings.json)")
+                   help="Add the check to this project's .claude/settings.json, or .codex/hooks.json with --tool codex "
+                        "(with --global: the one in your home folder)")
+    p.add_argument("--tool", choices=["claude", "codex"], default="claude",
+                   help="The AI coding tool for --install and --print-settings (default: claude, for Claude Code)")
     p.add_argument("--global", dest="is_global", action="store_true", help="With --install: for every project")
     p.add_argument("--config", default=None)
     p = sub.add_parser("hook", help="Run a check from a git hook (used by install-hook)")
@@ -663,12 +666,15 @@ def _message_findings(scanner: Scanner, git_args: Sequence[str]) -> list[Finding
 
 def _run_agent_check(args: argparse.Namespace) -> int:
     if args.print_settings:
-        print(json.dumps(agent_check.CLAUDE_SETTINGS, indent=2))
+        print(json.dumps(agent_check.SETTINGS[args.tool], indent=2))
         return 0
     if args.install:
         root = Path.home() if args.is_global else agent_check._repo_root(Path.cwd())
         try:
-            print(_tilde(agent_check.install(root / ".claude" / "settings.json")))
+            target = agent_check.settings_path(args.tool, root, args.is_global)
+            print(_tilde(agent_check.install(target, agent_check.SETTINGS[args.tool])))
+            if args.tool == "codex":
+                print("Codex asks you to trust new hooks once: open Codex and type /hooks.")
         except (OSError, ValueError) as exc:
             print(f"selfdox agent-check: {_tilde(exc)}", file=sys.stderr)
             return agent_check.TOOL_ERROR
@@ -800,7 +806,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         here = agent_check._repo_root(Path.cwd())
         agent_on = [_tilde(p) for p in agent_check.installed_in(
             [Path.home() / ".claude" / "settings.json", here / ".claude" / "settings.json",
-             here / ".claude" / "settings.local.json"])]
+             here / ".claude" / "settings.local.json", agent_check.settings_path("codex", here, True),
+             agent_check.settings_path("codex", here, False)])]
         if args.as_json:
             print(
                 json.dumps(
@@ -831,7 +838,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"AI agent check: on ({', '.join(agent_on)})")
             else:
                 print("AI agent check: off. To check what Claude Code writes before it is written: "
-                      "selfdox agent-check --install")
+                      "selfdox agent-check --install (for Codex: --install --tool codex)")
         return int(ExitCode.CLEAN)
 
     if args.command == "scan":
