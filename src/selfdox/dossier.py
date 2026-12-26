@@ -122,6 +122,10 @@ def write(repos: list[RepoExposure]) -> list[Line]:
     tools = _values(repos, "worktool", 2)
     if tools:
         add("Work", f"Has links that only work inside a company: {_join(tools)}. Probably works there.", "worktool", tools)
+    helpers = _values(repos, "aitool", 3)
+    if helpers:
+        add("Work", f"Codes with {_join(helpers)}: the project publishes the instructions written for it. People write deploy "
+            "steps, machine names and private notes in them, so read them the way a stranger would.", "aitool", helpers)
 
     counted: Counter[str] = Counter()
     for r in repos:

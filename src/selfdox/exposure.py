@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import __version__, filename_clues, fingerprint, signing
+from . import __version__, ai_files, filename_clues, fingerprint, signing
 from .models import ExitCode, Finding, ScanResult
 from .ui import Style, group_findings, plural, render_groups, safe
 
@@ -55,7 +55,7 @@ FACT_LABELS = {
     "username": "Computer usernames", "tailnet": "Tailnets", "host": "Machine names",
     "network": "Private networks", "author": "Named in files", "device": "Cameras", "wifi": "Wi-Fi networks", "place": "Places", "personal": "Personal data", "secret": "Secrets",
     "workplace": "Package servers", "worktool": "Work tools", "employer": "Companies in files",
-    "gadget": "Phone, computer, apps", "ui_language": "Computer language", "sshkey": "SSH keys", "pgpkey": "PGP keys", "profile": "Public profiles", "tzname": "Time zone settings", "trackerid": "Tracking and ad IDs", "domain": "Your websites", "gravatar": "Gravatar pictures", "chatid": "Chat accounts", "wallet": "Crypto wallets", "setplace": "Places in settings",
+    "gadget": "Phone, computer, apps", "ui_language": "Computer language", "aitool": "AI coding tools", "sshkey": "SSH keys", "pgpkey": "PGP keys", "profile": "Public profiles", "tzname": "Time zone settings", "trackerid": "Tracking and ad IDs", "domain": "Your websites", "gravatar": "Gravatar pictures", "chatid": "Chat accounts", "wallet": "Crypto wallets", "setplace": "Places in settings",
     "timing": "Commits minutes apart", "same_picture": "Same picture", "same_file": "Same file",
     "phrase": "Same sentences", "habit": "Same habits", "same_trip": "Same trip",
 }
@@ -221,6 +221,7 @@ def collect(name: str, path: Path, result: ScanResult) -> RepoExposure:
     tracked = subprocess.run(["git", "-C", str(path), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8",
                              errors="replace", check=False).stdout.split("\0")
     repo.facts["gadget"], repo.facts["ui_language"] = filename_clues.clues(tracked)
+    repo.facts["aitool"] = ai_files.tools(tracked)
     mine = {email.lower() for _, email, _ in people if email}
     if mine:
         ssh_signers, pgp_signers = signing.signing_keys(path, mine)

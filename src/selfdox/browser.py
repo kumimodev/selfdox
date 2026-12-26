@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from . import filename_clues
+from . import ai_files, filename_clues
 from .config import load_config
 from .exposure import _COPYRIGHT_RE, _NOT_A_PERSON, FACT_LABELS, RepoExposure, add_facts, find_links
 from .models import ScanResult
@@ -64,6 +64,7 @@ def scan(name: str, data: Any) -> str:
     devices, languages = filename_clues.clues([name])
     _facts[folder]["gadget"].update(devices)
     _facts[folder]["ui_language"].update(languages)
+    _facts[folder]["aitool"].update(ai_files.tools([name.split("/", 1)[1] if "/" in name else name]))
     if re.search(r"(?i)(?:^|/)(?:licen[cs]e|copying|notice)(?:\.\w+)?$", name) and len(raw) < 100_000:
         for m in _COPYRIGHT_RE.finditer(raw.decode("utf-8", "ignore")):
             who = m.group(1).strip(" ,.")

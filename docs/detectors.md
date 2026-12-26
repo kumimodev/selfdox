@@ -152,6 +152,9 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-pinecone-key` | blocks | Pinecone API key |
 | `secret-tavily-key` | blocks | Tavily API key |
 | `secret-perplexity-key` | blocks | Perplexity API key |
+| `secret-supabase-token` | blocks | Supabase access token |
+| `secret-firecrawl-key` | blocks | Firecrawl API key |
+| `secret-context7-key` | blocks | Context7 API key |
 | `secret-linear-key` | blocks | Linear API key |
 | `secret-doppler-token` | blocks | Doppler token |
 | `secret-vault-token` | blocks | HashiCorp Vault token |
@@ -170,6 +173,7 @@ Always masked in output. gitleaks adds many more when it is installed.
 | `secret-seed-phrase` | blocks | Wallet recovery words (seed phrase) |
 | `secret-browser-cookies` | blocks | Exported browser cookies (logged-in sessions) |
 | `secret-wallet-private-key` | blocks | Wallet private key |
+| `secret-ai-tool-config` | blocks | Key in an AI tool's settings file |
 | `secret-auth-header` | warns | Login header (Authorization or session cookie) |
 | `secret-putty-key` | blocks | PuTTY private key |
 | `secret-config-credential` | warns | Hard-coded credential in a config file |
@@ -217,9 +221,9 @@ Recognised by name.
 | `risky-shell-history` | blocks | Command history: everything you typed, including passwords |
 | `risky-editor-history` | warns | Editor history: lists files and folders you opened |
 | `risky-ai-chat-log` | warns | AI chat log: may contain anything you pasted into it |
-| `risky-ai-local-settings` | warns | Personal AI assistant settings, meant to stay on your computer |
-| `risky-credential-file` | blocks | Credential file |
+| `risky-ai-local-settings` | warns | Personal AI assistant settings, meant to stay on your computer: your account, projects or history |
 | `risky-credential-store` | warns | A tool's saved login: a token that acts as you |
+| `risky-credential-file` | blocks | Credential file |
 | `risky-password-export` | warns | Looks like an export of saved passwords |
 | `risky-2fa-backup` | blocks | Two-factor backup or recovery codes: whoever has them can pass your 2FA |
 | `risky-browser-profile` | blocks | Browser profile file: saved passwords, cookies or browsing history |

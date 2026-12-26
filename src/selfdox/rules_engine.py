@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import code_privacy
+from . import ai_files, code_privacy
 from .config import DEFAULT_CONFIG, DEFAULT_EXCLUDE_GLOBS, Config
 from .file_metadata import MAX_METADATA_BYTES, OFFICE_EXTENSIONS, embedded_text, has_metadata_support, scan_metadata
 from .models import Finding, Severity
@@ -42,7 +42,17 @@ from .profiles import (
     is_telegram_code,
 )
 from .risky_files import check_file_name
-from .secrets import SECRET_RULES, UNQUOTED_RULE, SecretRule, find_secrets, fingerprint, mask, redact, rules_present
+from .secrets import (
+    AI_SETTINGS_RULE,
+    SECRET_RULES,
+    UNQUOTED_RULE,
+    SecretRule,
+    find_secrets,
+    fingerprint,
+    mask,
+    redact,
+    rules_present,
+)
 from .signing import public_key_block
 from .ssh_keys import find_keys
 
@@ -734,6 +744,21 @@ class CustomRulesEngine:
             findings.extend(h_findings)
             suppressed += h_sup
 
+        if self.homelab_enabled and (tool := ai_files.instruction_tool(rel_path)):
+            for number, line in enumerate(lines, 1):
+                if (m := ai_files.private_note(line)) is None:
+                    continue
+                if self._is_line_suppressed(line, "ai-private-notes"):
+                    suppressed += 1
+                    continue
+                findings.append(Finding(
+                    checker="homelab-guard", rule_id="ai-private-notes", severity="warning", file_path=rel_path,
+                    line_number=number, column=m.start() + 1,
+                    message=f"Instructions for {tool} that say they are private, published with the project: "
+                            "check that the file is meant to be public",
+                    snippet=redact(excerpt(line, m.start()))[:160], metadata={"matched": m.group(0), "tool": tool}))
+                break  # one per file: the advice is about the whole file
+
         if self.homelab_enabled and "AAAA" in text:
             for number, line in enumerate(lines, 1):
                 for key in find_keys(line) if "AAAA" in line else ():
@@ -977,6 +1002,8 @@ class CustomRulesEngine:
         in_docs = _DOCS_FILE.search(rel_path) is not None or _SCANNER_CONFIG.search(rel_path) is not None
         if UNQUOTED_RULE in rules and not _SETTINGS_FILE.search(rel_path):
             rules = tuple(r for r in rules if r is not UNQUOTED_RULE)
+        if AI_SETTINGS_RULE in rules and not ai_files.is_settings_file(rel_path):
+            rules = tuple(r for r in rules if r is not AI_SETTINGS_RULE)
         yaml = rel_path.lower().endswith((".yml", ".yaml"))
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:  # one huge minified line: read it in windows, real key formats only
@@ -984,6 +1011,7 @@ class CustomRulesEngine:
             else:
                 hits = list(find_secrets(line, rules))
             masked_here: set[str] = set()  # values that only count with the line above: mask them by hand
+            masked_here.update(h.value for h in hits if h.rule is AI_SETTINGS_RULE)  # redact() does not know this rule
             if yaml and line_num > 1 and (block := _YAML_BLOCK_KEY.match(lines[line_num - 2])) and (
                     value := _YAML_BLOCK_VALUE.match(line)) and len(line) - len(line.lstrip()) > len(block.group(1)):
                 # password: |  with the value on the next line: judge it as if it were written key: "value"

@@ -17,6 +17,10 @@ _MARK = {"error": ("✖", "red"), "warning": ("▲", "yellow"), "info": ("·", "
 
 # What to do about a finding, by rule id prefix. First match wins.
 FIX_HINTS: tuple[tuple[str, str], ...] = (
+    ("secret-ai-tool-config", "Revoke it, then point the tool at an environment variable (\"${env:NAME}\" or \"${NAME}\") "
+     "or keep the file out of git"),
+    ("ai-private-notes", "If it was meant to stay on your computer, delete it from git (git rm --cached) and add it to "
+     ".gitignore or .git/info/exclude"),
     ("secret-", "Revoke it first (it may already be copied), then load it from an environment variable"),
     ("history-", "Revoke it first, then rewrite history: https://github.com/newren/git-filter-repo"),
     ("pgp-public-key", "Fine under your own name. Keep it out of a project that must not lead to you"),

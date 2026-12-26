@@ -195,6 +195,10 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-pinecone-key", "Pinecone API key", "pcsk_", r"\b(pcsk_[A-Za-z0-9]{4,10}_[A-Za-z0-9]{40,90})\b"),
     _r("secret-tavily-key", "Tavily API key", "tvly-", r"\b(tvly-(?:dev-|prod-)?[A-Za-z0-9]{24,64})\b"),
     _r("secret-perplexity-key", "Perplexity API key", "pplx-", r"\b(pplx-[A-Za-z0-9]{40,64})\b"),
+    _r("secret-supabase-token", "Supabase access token", "sbp_", r"\b(sbp_[0-9a-f]{40})\b"),
+    _r("secret-firecrawl-key", "Firecrawl API key", "fc-", r"(?<![\w-])(fc-[0-9a-f]{32})\b"),
+    _r("secret-context7-key", "Context7 API key", "ctx7sk",
+       r"\b(ctx7sk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b"),
     _r("secret-linear-key", "Linear API key", "lin_api_", r"\b(lin_api_[A-Za-z0-9]{40})\b"),
     _r("secret-doppler-token", "Doppler token", "dp.pt. dp.st. dp.sa. dp.ct. dp.scim. dp.audit.",
        r"\b(dp\.(?:pt|st|sa|ct|scim|audit)\.(?:[a-z0-9_-]{1,40}\.)?[A-Za-z0-9]{40,44})\b"),
@@ -226,6 +230,15 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-wallet-private-key", "Wallet private key", "private priv wallet",
        r"(?i)\b(?:[a-z_]*private[_-]?key|priv[_-]?key|wallet[_-]?key|deployer[_-]?key|signer[_-]?key)(?![a-z_]*(?:hash|sha|digest|fingerprint|_id|path|file))"
        r"(?:[\"']\s*:\s*|\s*(?:=|:=|=>)\s*|\s*:\s+)[\"'`]?(?:0x)?([0-9a-fA-F]{64})(?![0-9a-fA-F])"),
+    # A key pasted into an AI coding tool's settings, usually for an MCP server it starts: env and headers blocks,
+    # command-line flags and bearer headers. Only those files use it (see AI_SETTINGS_RULE).
+    _r("secret-ai-tool-config", "Key in an AI tool's settings file", "key token secret pass pat auth credential bearer",
+       r"(?i)(?:[\"']?(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,40}(?:key|token|secret|password|passwd|pat|auth|credentials?)[\"']?\s*[:=]\s*[\"']?"
+       r"([^\s\"'`#<>,;{}$]{8,200})(?=[\"'\s,;}]|$)"
+       r"|--(?:api[-_]?key|token|access[-_]token|auth[-_]token|key|secret|password|pat)(?:[\"']?\s*,\s*[\"']|=|\s+)"
+       r"([^\s\"'`<>,;{}$]{8,200})"
+       r"|\bBearer\s+([A-Za-z0-9._~+/-]{12,300}={0,2}))",
+       severity="error", generic=True),
     _r("secret-auth-header", "Login header (Authorization or session cookie)", "authorization cookie:",
        r"(?i)(?:\bauthorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+([A-Za-z0-9._~+/-]{20,500}={0,2})"
        r"|\bcookie[\"']?\s*:\s*[\"']?(?:[^\n;]*;\s*)?[\w-]*(?:sess|sid|token|auth)[\w-]*=([^;\s\"']{16,500}))",
@@ -322,6 +335,8 @@ SECRET_RULES: tuple[SecretRule, ...] = (
        severity="warning", generic=True),
 )
 UNQUOTED_RULE = SECRET_RULES[-1]
+AI_SETTINGS_RULE = next(r for r in SECRET_RULES if r.rule_id == "secret-ai-tool-config")
+_ANY_FILE_RULES = tuple(r for r in SECRET_RULES if r is not AI_SETTINGS_RULE)
 _OTHER_LANGUAGE_RULE = next(r for r in SECRET_RULES if r.name.endswith("(label in another language)"))
 
 _PLACEHOLDER_RE = re.compile(
@@ -357,6 +372,8 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         value = value[len("secret_"):]
     if _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
         return False
+    if rule.generic and value[:4].lower() == "your":
+        return False  # YourSecurityToken123, YourActualPassword1: the reader is meant to put theirs here
     if "\\u" in value and re.search(r"\\u[0-9a-fA-F]{4}", value):
         # A JSON escape (Contrase\u00f1a) puts digits into a plain word: judge the word itself.
         value = re.sub(r"\\u[0-9a-fA-F]{4}", "u", value)
@@ -402,8 +419,11 @@ _PUBLIC_NAME = re.compile(r"(?i)(?:address|addr|contract|symbol|decimals|name|la
                           r"header|field|param|ttl|expir\w*|length|limit|count)[\"']?\s*(?::|=|:=|=>)\s*[\"']?$")
 
 
-def find_secrets(line: str, rules: Sequence[SecretRule] = SECRET_RULES) -> Iterator[SecretMatch]:
-    """Yield plausible secrets in one line. Specific rules win over generic ones on overlap."""
+def find_secrets(line: str, rules: Sequence[SecretRule] | None = None) -> Iterator[SecretMatch]:
+    """Yield plausible secrets in one line. Specific rules win over generic ones on overlap. Without rules: every rule
+    that holds in any file (the AI-settings rule only holds in those files)."""
+    if rules is None:
+        rules = _ANY_FILE_RULES
     low = line.lower()
     taken: list[tuple[int, int]] = []  # sorted and never overlapping, so two neighbours answer "is this spot taken?"
     for rule in rules:

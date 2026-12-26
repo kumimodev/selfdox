@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Added
+- **AI coding tools: what their files give away.** 92 kinds of key now (the README and its feature card are updated).
+  - **Keys pasted into an AI tool's settings** block: the `env` and `headers` of MCP servers in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `claude_desktop_config.json`, `.gemini/settings.json`, `.codex/config.toml`, Continue, Roo, Kiro, opencode and Goose files, plus `--api-key …` flags and `Bearer …` headers there. Before, a key of a format selfdox did not know was only a warning there. References such as `${GITHUB_TOKEN}` and `${input:api-key}`, and placeholders, stay quiet. The rule applies only to those files.
+  - Three key formats people often paste into those files: Supabase access tokens (`sbp_`), Firecrawl (`fc-`) and Context7 (`ctx7sk-`).
+  - Values starting with "Your" (`YourSecurityToken123`) count as placeholders everywhere.
+  - **AI logins and state by file name:** `.claude.json`, `.gemini/oauth_creds.json`, GitHub Copilot's `hosts.json`/`apps.json`, Aider's `oauth-keys.env`, Codex's `history.jsonl`.
+  - **Instruction files that say they are private** (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, Cursor and Windsurf rules, Copilot instructions…): a warning when the file says of itself that it is local only, git-ignored or must not be committed, yet it is in the project. Sentences about other files ("never commit `.env`") do not count.
+  - **The dossier names the AI coding tools** whose instruction files a project publishes ("Codes with Claude Code and Cursor"), and reminds you that people write deploy steps and machine names in them.
+  - Measured on public files found by GitHub code search (counts only, nothing kept): 1,199 AI settings files: 22 new blocks, all real keys (18 of them were warnings before); 1,332 instruction files: 1 new warning, a real one, and nothing else changed.
 - **`selfdox agent-check`: checks what an AI coding agent is about to change, before it is written.** It works as a Claude Code hook (`selfdox agent-check --print-settings` prints the settings), or reads plain text for other tools (`--path <file>`, `--shell`).
   - It stops a key or password in a file the agent writes or edits, or typed into a shell command. It also stops `git commit --no-verify` / `-n` and `git push --no-verify`, turning the git hooks off, and taking `.env` or key files out of `.gitignore`. The agent is told why, with the value masked.
   - It also stops a command that copies a credentials file from the home folder (`cat ~/.aws/credentials >> app.py`, `cp ~/.ssh/id_ed25519 …`). Public keys (`.pub`) and plain reading are let through.
@@ -15,7 +23,7 @@
   - `keystore/release_password`, `keystore/debug_password` and `codesign/password` are now found even when short, as are Gradle's `storePassword "…"`, under one new kind: app signing password (a warning). Android's public debug password `android` stays quiet.
   - **Apple app-specific passwords** (four groups of four letters, used to notarise and upload apps) now block when a word next to them says what they are for: `notarization/apple_id_password`, `FASTLANE_APPLE_APPLICATION_SPECIFIC_PASSWORD`. The usual placeholder `abcd-efgh-ijkl-mnop` stays quiet.
   - `notarization/apple_team_id` counts as an Apple Team ID.
-  - 88 kinds of key now (the README and its feature card are updated).
+  - 88 kinds of key at this point.
 - **Mobile app projects (Android, iOS, Flutter, React Native).** Measured on 64 fresh zero-star mobile app repositories (counts only, deleted afterwards): blocks went from 24 to 3.
   - The **Apple developer Team ID** (`DEVELOPMENT_TEAM` in Xcode projects, `team_id` in fastlane, `teamID` in export options) is a note, a dossier line ("Signs apps with …") and a strong link between projects. Every app the account signs carries it, and for a one-person account the App Store shows the developer's own name. `selfdox apart` blocks adding the other project's Team ID. Found in 8 of the 64 repositories. Placeholders such as `ABCDE12345` and `$(TEAM_ID)` stay quiet.
   - **Firebase app keys** in `google-services.json`, `GoogleService-Info.plist` and the `values.xml` that Android builds from it now warn instead of block, like Firebase web keys already did. They ship inside every copy of the app. This was 20 of the 24 blocks. A Google key anywhere else still blocks.

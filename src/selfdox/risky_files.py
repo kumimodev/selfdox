@@ -17,8 +17,13 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
         (r"\.aider\.(?:chat|input)\.history(?:\.md)?|\.specstory/history/.+|\.claude/projects/.+|\.codex/sessions/.+|"
          r"\.cursor/chats/.+|chatgpt[-_]export.*|conversations\.json",
          "risky-ai-chat-log", "warning", "AI chat log: may contain anything you pasted into it"),
-        (r"\.claude/settings\.local\.json|CLAUDE\.local\.md", "risky-ai-local-settings", "warning",
-         "Personal AI assistant settings, meant to stay on your computer"),
+        (r"\.claude/settings\.local\.json|CLAUDE\.local\.md|\.claude\.json|\.cursor/(?:cli-config|argv)\.json|"
+         r"\.gemini/(?:google_accounts|installation_id)\.json|\.codex/history\.jsonl",
+         "risky-ai-local-settings", "warning",
+         "Personal AI assistant settings, meant to stay on your computer: your account, projects or history"),
+        (r"\.gemini/oauth_creds\.json|(?:\.config/)?github-copilot/(?:hosts|apps)\.json|\.aider/oauth-keys\.env|"
+         r"\.claude/\.credentials\.json|\.codex/auth\.json",
+         "risky-credential-store", "warning", "An AI tool's saved login: a token that acts as you"),
         (r"debug\.keystore", "risky-credential-file", "warning",
          "Android debug signing key: Android Studio makes one for test builds, and published apps use another key"),
         (r"id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:ppk|keystore|jks|p12|pfx|kdbx?)|wallet\.dat|\.netrc|\.pgpass|\.htpasswd",
@@ -39,7 +44,7 @@ _RULES: tuple[tuple[re.Pattern[str], str, str, str], ...] = tuple(
          "risky-2fa-backup", "error", "Two-factor backup or recovery codes: whoever has them can pass your 2FA"),
         (r"(?:[\w.-]*[-_])?cookies\.txt", "risky-browser-profile", "error",
          "Exported browser cookies: logged-in sessions that anyone can reuse"),
-        (r"\.config/gh/hosts\.yml|\.codex/auth\.json|\.claude/\.credentials\.json|application_default_credentials\.json|"
+        (r"\.config/gh/hosts\.yml|application_default_credentials\.json|"
          r"\.local/share/keyrings/.+|\.password-store/.+|\.gem/credentials|\.cargo/credentials(?:\.toml)?|"
          r"\.composer/auth\.json|\.m2/settings-security\.xml",
          "risky-credential-store", "warning", "A tool's saved login: a token that acts as you"),
