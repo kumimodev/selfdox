@@ -267,3 +267,18 @@ def test_row_level_security_switched_on_in_a_loop():
     assert {"orders", "invoices"} <= tables_with_rls(listed) and "*" not in tables_with_rls(listed)
     assert not [f for f in _scan("supabase/migrations/1.sql", "create table public.orders (id int);\n" + listed)
                 if f.metadata.get("rls_table")]
+
+
+def test_supabase_storage_policies():
+    sql = ("create policy \"Anyone can upload\" on storage.objects for insert with check (bucket_id = 'avatars');\n"
+           "create policy \"Public read\" on storage.objects for select using (bucket_id = 'avatars');\n"
+           "create policy \"Own files\" on storage.objects for delete using (bucket_id = 'avatars' and auth.uid() = owner);\n"
+           "create policy \"Signed-in upload\" on storage.objects for insert to authenticated with check (bucket_id = 'docs');\n"
+           "create policy \"Not storage\" on public.items for update using (bucket_id = 'x');\n")
+    found = [(f.line_number, f.severity, f.message.split(":")[0]) for f in _scan("supabase/migrations/2.sql", sql)
+             if f.rule_id == "code-open-database"]
+    assert found == [
+        (1, "warning", "Storage policy lets anyone upload, replace or delete files"),
+        (2, "info", "Database policy lets anyone read rows"),
+        (4, "info", "Database policy lets any signed-in user change every row"),
+    ]

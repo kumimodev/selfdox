@@ -246,6 +246,14 @@ _POLICY = re.compile(r"(?is)^\s*create\s+policy\b")
 _POLICY_FOR = re.compile(r"(?is)\bfor\s+(all|select|insert|update|delete)\b")
 _POLICY_TO = re.compile(r"(?is)\bto\s+([\w\s,\"]+?)(?=\busing\b|\bwith\b|$)")
 _ALWAYS_TRUE = re.compile(r"(?is)\b(?:using|with\s+check)\s*\(\s*(?:true|1\s*=\s*1)\s*\)")
+# Supabase storage: a file policy whose only test is the bucket's name lets anyone, signed in or not, use that bucket.
+_STORAGE_OBJECTS = re.compile(r'(?is)\bon\s+"?storage"?\s*\.\s*"?objects"?')
+_BUCKET_ONLY = re.compile(r"(?is)\b(?:using|with\s+check)\s*\(\s*\(?\s*bucket_id(?:\s*::\s*text)?\s*=\s*'[\w.-]{1,80}'(?:\s*::\s*text)?\s*\)?\s*\)")
+_STORAGE_WRITE = CodeRule("code-open-database", "Storage policy lets anyone upload, replace or delete files", "warning",
+                          frozenset({".sql"}), (), re.compile(""),
+                          "the policy only checks the bucket's name, so visitors who are not signed in can use it too "
+                          "(others can host files on your account or delete yours). Add a check such as "
+                          "auth.uid() = owner, or to authenticated")
 
 
 def _sql(path: str, text: str, local: bool) -> list[tuple[CodeRule, int, int, str]]:
@@ -265,7 +273,9 @@ def _sql(path: str, text: str, local: bool) -> list[tuple[CodeRule, int, int, st
         rule = None
         if off := _DISABLE_RLS.search(stmt):
             rule, matched = _RLS_OFF, off.group(0)
-        elif _POLICY.match(stmt) and _ALWAYS_TRUE.search(stmt):
+        elif _POLICY.match(stmt) and (_ALWAYS_TRUE.search(stmt) or (
+                _BUCKET_ONLY.search(stmt) and _STORAGE_OBJECTS.search(stmt))):
+            storage = not _ALWAYS_TRUE.search(stmt)
             stmt = re.sub(r'"[^"]*"|\'[^\']*\'', '""', stmt)  # the policy's name: "Read access for all users" is not SQL
             action = (_POLICY_FOR.search(stmt) or re.match("(a)", "all")).group(1).lower()  # no FOR means ALL
             roles = {r.strip().strip('"').lower() for r in ((_POLICY_TO.search(stmt) or re.match("()", "")).group(1) or "public").split(",")}
@@ -273,6 +283,8 @@ def _sql(path: str, text: str, local: bool) -> list[tuple[CodeRule, int, int, st
                 continue  # the server's own key: bypasses the policies anyway
             if action == "select":
                 rule = _POLICY_READ
+            elif storage:
+                rule = _POLICY_LOGGED_IN if roles <= {"authenticated"} else _STORAGE_WRITE
             elif action == "insert" and not roles <= {"authenticated"}:
                 rule = _POLICY_INSERT
             elif roles <= {"authenticated"}:
