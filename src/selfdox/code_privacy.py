@@ -71,7 +71,24 @@ def personal_variable(args: str) -> str | None:
     return None
 
 
+# Settings whose names build tools hand to the browser (import.meta.env.VITE_…, process.env.NEXT_PUBLIC_…), named for
+# a secret: a server-only key that every visitor can now read. Publishable, anon and site keys are made for that.
+_BROWSER_ENV = (r"(?:import\.meta\.env\.|process\.env\.|Constants\.expoConfig\.extra\.)?"
+                r"\b((?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|PUBLIC|GATSBY)_"
+                r"(?![A-Z0-9_]{0,60}(?:PUBLISHABLE|ANON|_PUBLIC_|SITE_KEY|CLIENT_ID|MEASUREMENT|MAPS|FIREBASE_API_KEY|PROJECT|URL|DOMAIN|REGION|BUCKET))"
+                r"[A-Z0-9_]{0,60}(?:SECRET|PRIVATE_KEY|SERVICE_ROLE|SERVICE_KEY|PASSWORD|ADMIN_KEY|"
+                r"(?:OPENAI|ANTHROPIC|CLAUDE|GROQ|DEEPSEEK|MISTRAL|PERPLEXITY|OPENROUTER|ELEVENLABS|REPLICATE|TOGETHER|COHERE|XAI|"
+                r"GEMINI|HUGGINGFACE|HF|RESEND|SENDGRID|TWILIO|MAILGUN|STRIPE_SECRET|PINECONE|TAVILY|FIRECRAWL)_?(?:API_?)?(?:KEY|TOKEN))[A-Z0-9_]{0,60})\b")
+
 CODE_RULES: tuple[CodeRule, ...] = (
+    _rule("code-secret-in-browser", "Secret key sent to every visitor's browser", "warning", _WEB | {".env"},
+          ("VITE_", "NEXT_PUBLIC_", "REACT_APP_", "EXPO_PUBLIC_", "NUXT_PUBLIC_", "PUBLIC_", "GATSBY_"), _BROWSER_ENV,
+          "the build copies settings with this prefix into the site's JavaScript, where anyone can read them. Call the "
+          "service from your server (an API route or edge function) and keep the key there, without the prefix"),
+    _rule("code-secret-in-browser", "AI key used straight from the browser", "warning", _WEB,
+          ("dangerouslyAllowBrowser",), r"\bdangerouslyAllowBrowser\s*:\s*true\b",
+          "the AI library refuses to run in a browser unless told to, because every visitor can read the key and spend "
+          "your credit. Call it from your server instead"),
     _rule("code-debug-mode", "Debug mode left on", "warning", {".py"}, ("DEBUG",),
           r"^DEBUG\s*=\s*True\b",  # module level: an indented one is usually an example in a docstring
           "error pages then show your code, folder names and settings to anyone. Read it from the environment",
@@ -191,7 +208,39 @@ _POLICY_INSERT = CodeRule("code-open-database", "Database policy lets anyone add
                           "table, so limit what it accepts")
 _POLICY_READ = CodeRule("code-open-database", "Database policy lets anyone read rows", "info", frozenset({".sql"}), (),
                         re.compile(""), "fine for public data such as posts. Make sure no user details are in the table")
+_NO_RLS = CodeRule("code-open-database", "Table without row-level security", "warning", frozenset({".sql"}), (),
+                   re.compile(""), "no migration switches row-level security on for it, so anyone holding the public key "
+                   "can read and change every row. Add: alter table … enable row level security, and policies")
 _STATEMENT = re.compile(r"[^;]{1,20000}")
+_CREATE_TABLE = re.compile(r'(?is)^\s*create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?((?:"?\w+"?\.)?"?\w+"?)\s*\(')
+_ENABLE_RLS = re.compile(r'(?is)\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?((?:"?\w+"?\.)?"?\w+"?)\s+(?:enable|force)\s+row\s+level\s+security')
+_DROP_TABLE = re.compile(r'(?is)\bdrop\s+table\s+(?:if\s+exists\s+)?((?:"?\w+"?\.)?"?\w+"?)')
+_DYNAMIC_RLS = re.compile(r"(?is)format\s*\(\s*'alter\s+table\s+[^']{0,80}%[Is][^']{0,40}(?:enable|force)\s+row\s+level\s+security")
+_SUPABASE_SQL = re.compile(r"(?i)(?:^|/)supabase/(?:migrations|schemas?)/[^/]+\.sql$")
+
+
+def table_name(raw: str) -> str | None:
+    """public.Profiles, "public"."profiles", profiles -> profiles. Tables in other schemas (private, auth) -> None."""
+    parts = [p.strip('"') for p in raw.split(".")]
+    if len(parts) == 2 and parts[0].lower() != "public":
+        return None
+    return parts[-1].lower()
+
+
+def tables_with_rls(text: str) -> set[str]:
+    """Tables a SQL text switches row-level security on for, or drops."""
+    if "row level" not in text.lower() and "drop" not in text.lower():
+        return set()
+    found = {table_name(m.group(1)) for m in _ENABLE_RLS.finditer(text)}
+    found |= {table_name(m.group(1)) for m in _DROP_TABLE.finditer(text)}
+    if _DYNAMIC_RLS.search(text):
+        # execute format('alter table public.%I enable row level security', t) in a loop: over every table of the
+        # schema ("*"), or over a list of names written in the same file.
+        if re.search(r"(?i)\bpg_tables\b|information_schema\.tables|pg_class\b", text):
+            found.add("*")
+        for arr in re.finditer(r"(?is)\barray\s*\[([^\]]{1,5000})\]", text):
+            found |= {n.lower() for n in re.findall(r"'(\w+)'", arr.group(1))}
+    return {t for t in found if t}
 _DISABLE_RLS = re.compile(r"(?is)\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.\"]+)\s+disable\s+row\s+level\s+security")
 _POLICY = re.compile(r"(?is)^\s*create\s+policy\b")
 _POLICY_FOR = re.compile(r"(?is)\bfor\s+(all|select|insert|update|delete)\b")
@@ -201,8 +250,14 @@ _ALWAYS_TRUE = re.compile(r"(?is)\b(?:using|with\s+check)\s*\(\s*(?:true|1\s*=\s
 
 def _sql(path: str, text: str, local: bool) -> list[tuple[CodeRule, int, int, str]]:
     found: list[tuple[CodeRule, int, int, str]] = []
+    supabase = _SUPABASE_SQL.search(path) is not None
     for m in _STATEMENT.finditer(text):
         stmt = m.group(0)
+        if supabase and (create := _CREATE_TABLE.match(stmt)) and (name := table_name(create.group(1))):
+            # Reported for now; the scan drops it once any migration switches row-level security on for this table.
+            line = text.count("\n", 0, m.start() + len(stmt) - len(stmt.lstrip())) + 1
+            found.append((_NO_RLS if not local else _as_note(_NO_RLS), line, 1, name))
+            continue
         if "row level" not in stmt.lower() and "policy" not in stmt.lower():
             continue
         start = m.start() + len(stmt) - len(stmt.lstrip())
@@ -234,8 +289,9 @@ def scan(path: str, lines: list[str], text: str) -> list[tuple[CodeRule, int, in
     """Return (rule, line number, column, matched text) for each problem found."""
     # Tests, and templates people copy and edit (.env.example), describe code rather than run it.
     local = bool(_TEST_PATH.search(path) or _TEMPLATE.search(path) or _SEED_PATH.search(path))
-    sql = _sql(path, text, local) if path.lower().endswith(".sql") and (
-        "row level" in text.lower() or "policy" in text.lower()) else []
+    low = text.lower() if path.lower().endswith(".sql") else ""
+    sql = _sql(path, text, local) if low and ("row level" in low or "policy" in low or (
+        "create" in low and _SUPABASE_SQL.search(path))) else []
     rules = [r for r in CODE_RULES if any(s in text for s in r.requires) and applies(r, path)
              and (not r.also_needs or r.also_needs in text)]
     if not rules:

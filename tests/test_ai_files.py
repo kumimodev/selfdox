@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
+
 from selfdox import ai_files, dossier, exposure
 from selfdox.config import load_config
 from selfdox.models import ScanResult
@@ -189,6 +191,7 @@ def test_supabase_row_level_security():
     found = [(f.line_number, f.severity, f.message.split(":")[0]) for f in _scan("supabase/migrations/001.sql", _SQL)
              if f.rule_id == "code-open-database"]
     assert found == [
+        (1, "warning", "Table without row-level security"),  # never switched on in this file
         (2, "warning", "Row-level security switched off"),
         (3, "warning", "Database policy lets anyone change rows"),
         (4, "info", "Database policy lets anyone read rows"),
@@ -209,3 +212,58 @@ def test_sql_check_is_fast_on_a_huge_statement():
     _scan("x.sql", "create policy " + "x " * 200000 + " using (true)")
     _scan("y.sql", "alter table " + "t" * 100000 + " row level")
     assert time.perf_counter() - start < 2
+
+
+# Secret keys shipped to the browser: build tools copy VITE_/NEXT_PUBLIC_… settings into the site's JavaScript.
+@pytest.mark.parametrize("path,line,warns", [
+    ("src/lib/ai.ts", "const openai = new OpenAI({ apiKey: import.meta.env.VITE_OPENAI_API_KEY });", True),
+    ("src/lib/ai.ts", "new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true })", True),
+    ("src/lib/supa.ts", "createClient(url, import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY)", True),
+    ("app/page.tsx", "const k = process.env.NEXT_PUBLIC_STRIPE_SECRET_KEY", True),
+    ("src/g.ts", "new GoogleGenerativeAI(import.meta.env.VITE_GEMINI_API_KEY)", True),
+    (".env", "VITE_OPENAI_API_KEY=sk-proj-abc", True),
+    ("src/lib/supa.ts", "createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)", False),
+    ("app/page.tsx", "const k = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", False),
+    ("src/fb.ts", "apiKey: import.meta.env.VITE_FIREBASE_API_KEY,", False),
+    ("app/api/chat/route.ts", "const k = process.env.OPENAI_API_KEY", False),
+    ("src/x.ts", "const s = import.meta.env.VITE_RECAPTCHA_SITE_KEY", False),
+    ("src/x.ts", "const u = import.meta.env.VITE_OPENAI_API_URL", False),
+])
+def test_secret_sent_to_the_browser(path: str, line: str, warns: bool):
+    found = [f for f in _scan(path, line) if f.rule_id == "code-secret-in-browser"]
+    assert bool(found) == warns and all(f.severity == "warning" for f in found), (path, line)
+
+
+def test_secret_in_browser_in_an_example_env_is_a_note():
+    found = [f for f in _scan(".env.example", "VITE_OPENAI_API_KEY=your-key") if f.rule_id == "code-secret-in-browser"]
+    assert [f.severity for f in found] == ["info"]
+
+
+def test_supabase_table_without_row_level_security(tmp_path):
+    from selfdox.scanner import Scanner
+    repo = tmp_path / "app"
+    (repo / "supabase" / "migrations").mkdir(parents=True)
+    _git_init = subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "supabase" / "migrations" / "001.sql").write_text(
+        "create table public.profiles (id uuid primary key, email text);\n"
+        'create table if not exists "public"."orders" (id int);\n'
+        "create table private.secrets (id int);\n"
+        "create table notes (id int);\nalter table notes enable row level security;\n")
+    (repo / "supabase" / "migrations" / "002.sql").write_text("alter table public.profiles enable row level security;\n")
+    (repo / "db.sql").write_text("create table plain (id int);\n")  # not a Supabase migration: a server-side database
+    assert _git_init.returncode == 0
+    result = Scanner(load_config(private_config="none", detect_self=False), run_oss=False, use_cache=False).scan(repo, mode="full")
+    found = [(f.file_path, f.line_number) for f in result.findings if f.metadata.get("rls_table")]
+    assert found == [("supabase/migrations/001.sql", 2)]
+
+
+def test_row_level_security_switched_on_in_a_loop():
+    from selfdox.code_privacy import tables_with_rls
+    every = ("do $$ declare r record; begin for r in select tablename from pg_tables where schemaname = 'public' loop\n"
+             "execute format('alter table public.%I enable row level security', r.tablename); end loop; end $$;")
+    assert "*" in tables_with_rls(every)
+    listed = ("do $$ declare t text; begin foreach t in array array['orders','Invoices'] loop\n"
+              "execute format('alter table public.%I enable row level security',t); end loop; end $$;")
+    assert {"orders", "invoices"} <= tables_with_rls(listed) and "*" not in tables_with_rls(listed)
+    assert not [f for f in _scan("supabase/migrations/1.sql", "create table public.orders (id int);\n" + listed)
+                if f.metadata.get("rls_table")]

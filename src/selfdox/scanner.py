@@ -252,6 +252,26 @@ _QUOTED_ITEM = re.compile(r"""["'][^"'\n]{1,32}["']\s*[,:\]]""")
 _DOWNGRADE = {"error": "warning", "warning": "info", "info": "info"}
 
 
+def _drop_tables_with_rls(findings: list[Finding], repo_root: Path) -> list[Finding]:
+    """A Supabase table reported without row-level security is fine once any migration switches it on, often a later
+    one. Read every SQL file of the project for that, only when such a table was reported."""
+    if not any("rls_table" in f.metadata for f in findings):
+        return findings
+    from .code_privacy import tables_with_rls
+    enabled: set[str] = set()
+    for n, path in enumerate(p for p in repo_root.rglob("*.sql") if "node_modules" not in p.parts and ".git" not in p.parts):
+        if n >= 5000:
+            break
+        try:
+            if path.stat().st_size <= 2_000_000:
+                enabled |= tables_with_rls(path.read_text(encoding="utf-8", errors="ignore"))
+        except OSError:
+            continue
+    if "*" in enabled:  # a loop switches it on for every table of the schema
+        return [f for f in findings if "rls_table" not in f.metadata]
+    return [f for f in findings if f.metadata.get("rls_table") not in enabled]
+
+
 def _soften_lists_and_placeholders(findings: list[Finding]) -> list[Finding]:
     """Words in a block list, `<placeholders>` and keys named as fake are not leaks of the usual kind."""
     for f in findings:
@@ -574,6 +594,7 @@ class Scanner:
         _soften_project_defaults(all_findings)
         _soften_container_subnets(all_findings)
         _soften_phone_directories(all_findings)
+        all_findings = _drop_tables_with_rls(all_findings, repo_root)
 
         # Deterministic sort for reproducible reports & incremental/full parity
         all_findings.sort(

@@ -901,6 +901,10 @@ class CustomRulesEngine:
                     line_number=number, column=column, message=f"{rule.name}: {rule.advice}",
                     snippet=excerpt(lines[number - 1], column - 1), metadata={"matched": matched},
                 ))
+                if rule.name == "Table without row-level security":
+                    findings[-1].metadata["rls_table"] = matched
+                    if {matched, "*"} & code_privacy.tables_with_rls(text):
+                        findings.pop()  # switched on further down the same file
 
         active_secrets = rules_present(text) if self.secrets_enabled else ()
         if (self.secrets_enabled and not active_secrets and rel_path.lower().endswith((".yml", ".yaml"))

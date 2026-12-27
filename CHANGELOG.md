@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- **Secret keys sent to the browser.** Build tools copy settings named `VITE_…`, `NEXT_PUBLIC_…`, `REACT_APP_…`, `EXPO_PUBLIC_…` (and Nuxt, Gatsby, SvelteKit's `PUBLIC_…`) into the site's JavaScript, where every visitor can read them. A warning now names a setting of that kind that holds a secret: an OpenAI, Anthropic, Gemini or other AI key, a Stripe secret key, a Supabase service-role key, or a password. The AI SDKs' `dangerouslyAllowBrowser: true` gets the same warning. Publishable, anon, site and Firebase web keys are made to be public and stay quiet.
+- **Supabase tables created without row-level security.** A table created in `supabase/migrations` is reported when no migration ever switches row-level security on for it. The check reads every SQL file of the project, including loops that switch it on for every table. Measured on 50 fresh zero-star AI-builder apps (counts only, deleted afterwards): one project's 60 tables were first reported by mistake (it switched them on in a loop), now understood. The browser check found 2 real warnings there (an HMAC secret and an admin password inside browser code).
 - **Supabase tables open to everyone.** With Supabase, every visitor's browser holds the public key, so row-level security policies are all that guards the rows. App builders and AI agents often switch them off "for development". SQL files now get:
   - a warning for `ALTER TABLE … DISABLE ROW LEVEL SECURITY`;
   - a warning for a policy that lets anyone update, delete or do everything with `USING (true)` / `WITH CHECK (true)`;

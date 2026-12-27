@@ -250,6 +250,7 @@ What your code will do with other people's details, or yours. Never blocks. Turn
 
 | Check | Does | What |
 |---|---|---|
+| `code-secret-in-browser` | warns | Secret key sent to every visitor's browser |
 | `code-debug-mode` | warns | Debug mode left on |
 | `code-error-details` | warns | Error details sent to the visitor |
 | `code-logs-personal-data` | warns | Personal data or passwords written to logs |
