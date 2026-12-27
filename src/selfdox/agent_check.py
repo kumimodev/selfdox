@@ -336,23 +336,83 @@ def check_after_command(config: Config, root: Path, now: float | None = None) ->
                                            "Remove it before going on:")
 
 
-def parse_hook_input(raw: str) -> tuple[str, dict[str, object], Path]:
+# Each tool names its events and tools its own way. All are read into Claude Code's names, which the checks use.
+_GEMINI_TOOLS = {"run_shell_command": "Bash", "write_file": "Write", "replace": "Edit"}
+_GEMINI_EVENTS = {"BeforeTool": "PreToolUse", "AfterTool": "PostToolUse"}
+_ANTIGRAVITY_TOOLS = {"run_command": "Bash", "write_file": "Write", "edit_file": "Edit"}
+
+
+@dataclass
+class HookCall:
+    tool: str
+    tool_input: dict[str, object]
+    cwd: Path
+    event: str  # PreToolUse or PostToolUse (or empty)
+    dialect: str  # claude (also Codex: same format), gemini or antigravity
+    result: str = ""  # what the command printed (Antigravity hands it to PostToolUse)
+
+
+def read_hook(raw: str) -> HookCall:
+    """A hook event from Claude Code, Codex, Gemini CLI or Antigravity CLI, in Claude Code's terms."""
     data = json.loads(raw or "{}")
     if not isinstance(data, dict):
         raise ValueError("expected a JSON object")
+    cwd = Path(str(data.get("cwd") or ".")).expanduser()
+    if isinstance(data.get("toolCall"), dict) or "hookEventName" in data:  # Antigravity: camelCase, toolCall.args
+        call = data.get("toolCall") or {}
+        args = call.get("args") or {}
+        if not isinstance(args, dict):
+            raise ValueError("toolCall.args is not an object")
+        name = str(call.get("name") or "")
+        tool = _ANTIGRAVITY_TOOLS.get(name, name)
+        if tool == "Bash":
+            tool_input: dict[str, object] = {"command": str(args.get("CommandLine") or "")}
+        elif tool == "Write" and args.get("Append"):
+            tool, tool_input = "Edit", {"file_path": args.get("Path"), "old_string": "", "new_string": args.get("Content")}
+        elif tool == "Write":
+            tool_input = {"file_path": args.get("Path"), "content": args.get("Content")}
+        elif tool == "Edit":
+            tool_input = {"file_path": args.get("Path"), "old_string": args.get("Target"),
+                          "new_string": args.get("Replacement")}
+        else:
+            tool_input = {}
+        return HookCall(tool, tool_input, cwd, str(data.get("hookEventName") or ""), "antigravity",
+                        str(data.get("result") or ""))
     tool_input = data.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         raise ValueError("tool_input is not an object")
-    cwd = Path(str(data.get("cwd") or ".")).expanduser()
-    return str(data.get("tool_name") or ""), tool_input, cwd
+    name, event = str(data.get("tool_name") or ""), str(data.get("hook_event_name") or "")
+    if event in _GEMINI_EVENTS or name in ("run_shell_command", "replace"):
+        return HookCall(_GEMINI_TOOLS.get(name, name), dict(tool_input), cwd, _GEMINI_EVENTS.get(event, event), "gemini")
+    return HookCall(name, tool_input, cwd, event, "claude")
+
+
+def answer(call: HookCall, verdict: Verdict) -> tuple[int, str, str]:
+    """(exit code, stdout, stderr) in the way the calling tool reads it."""
+    if not verdict.blocked:
+        return ALLOW, "", ""
+    message = verdict.message()
+    after = call.event == "PostToolUse"
+    if call.dialect == "antigravity":  # a non-zero exit is ignored there: a block is JSON on stdout
+        if after:
+            shown = message + ("\n\nThe command's own output:\n" + call.result if call.result else "")
+            return ALLOW, json.dumps({"overwriteResult": shown}), ""
+        return ALLOW, json.dumps({"decision": "deny", "reason": message}), ""
+    if call.dialect == "gemini" and after:  # exit 2 would hide the command's output; add the message to it instead
+        return ALLOW, json.dumps({"hookSpecificOutput": {"hookEventName": "AfterTool", "additionalContext": message}}), ""
+    return BLOCK, "", message
+
+
+def parse_hook_input(raw: str) -> tuple[str, dict[str, object], Path]:
+    call = read_hook(raw)
+    return call.tool, call.tool_input, call.cwd
 
 
 def hook_event(raw: str) -> str:
     try:
-        data = json.loads(raw or "{}")
+        return read_hook(raw).event
     except ValueError:
         return ""
-    return str(data.get("hook_event_name") or "") if isinstance(data, dict) else ""
 
 
 _COMMAND = "selfdox agent-check"
@@ -391,7 +451,24 @@ CODEX_HOOKS = {
         ],
     }
 }
-SETTINGS = {"claude": CLAUDE_SETTINGS, "codex": CODEX_HOOKS}
+# Gemini CLI: hooks in .gemini/settings.json. Antigravity CLI (which replaced it): .agents/hooks.json, keyed by a hook
+# name, and its matchers compare tool names exactly, so each tool gets its own group.
+GEMINI_SETTINGS = {
+    "hooks": {
+        "BeforeTool": [{"matcher": "run_shell_command|write_file|replace",
+                        "hooks": [{"type": "command", "command": _COMMAND, "name": "selfdox"}]}],
+        "AfterTool": [{"matcher": "run_shell_command",
+                       "hooks": [{"type": "command", "command": _COMMAND, "name": "selfdox"}]}],
+    }
+}
+ANTIGRAVITY_HOOKS = {
+    "selfdox": {
+        "PreToolUse": [{"matcher": tool, "hooks": [{"type": "command", "command": _COMMAND, "timeout": 30}]}
+                       for tool in ("run_command", "write_file", "edit_file")],
+        "PostToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": _COMMAND, "timeout": 30}]}],
+    }
+}
+SETTINGS = {"claude": CLAUDE_SETTINGS, "codex": CODEX_HOOKS, "gemini": GEMINI_SETTINGS, "antigravity": ANTIGRAVITY_HOOKS}
 
 
 def settings_path(tool: str, root: Path, is_global: bool) -> Path:
@@ -399,6 +476,10 @@ def settings_path(tool: str, root: Path, is_global: bool) -> Path:
     if tool == "codex":
         home = Path(os.environ["CODEX_HOME"]) if is_global and os.environ.get("CODEX_HOME") else Path.home() / ".codex"
         return (home if is_global else root / ".codex") / "hooks.json"
+    if tool == "gemini":
+        return (Path.home() if is_global else root) / ".gemini" / "settings.json"
+    if tool == "antigravity":
+        return Path.home() / ".gemini" / "config" / "hooks.json" if is_global else root / ".agents" / "hooks.json"
     return (Path.home() if is_global else root) / ".claude" / "settings.json"
 
 
@@ -415,14 +496,15 @@ def install(settings_path: Path, template: dict[str, object] | None = None) -> s
             raise ValueError(f"{settings_path} does not hold a JSON object; it was left unchanged")
     else:
         data = {}
-    hooks = data.setdefault("hooks", {})
+    key, events = next(iter(template.items()))  # "hooks", or Antigravity's hook name
+    hooks = data.setdefault(key, {})
     if not isinstance(hooks, dict):
-        raise ValueError(f"'hooks' in {settings_path} is not an object; it was left unchanged")
+        raise ValueError(f"'{key}' in {settings_path} is not an object; it was left unchanged")
     added = 0
-    for event, wanted in template["hooks"].items():  # type: ignore[index, union-attr]
+    for event, wanted in events.items():  # type: ignore[union-attr]
         groups = hooks.setdefault(event, [])
         if not isinstance(groups, list):
-            raise ValueError(f"'hooks.{event}' in {settings_path} is not a list; it was left unchanged")
+            raise ValueError(f"'{key}.{event}' in {settings_path} is not a list; it was left unchanged")
         present = any(isinstance(g, dict) and any(isinstance(h, dict) and str(h.get("command", "")).strip() == _COMMAND
                                                   for h in g.get("hooks") or [])
                       for g in groups)
@@ -439,17 +521,20 @@ def install(settings_path: Path, template: dict[str, object] | None = None) -> s
 
 
 def installed_in(paths: list[Path]) -> list[Path]:
-    """The Claude Code settings or Codex hooks files, of those given, that already run the agent check."""
+    """The hook settings files, of those given, that already run the agent check (any of the supported tools)."""
+    def runs_it(node: object) -> bool:
+        if isinstance(node, dict):
+            if str(node.get("command", "")).strip() == _COMMAND:
+                return True
+            return any(runs_it(v) for v in node.values())
+        return isinstance(node, list) and any(runs_it(v) for v in node)
+
     found = []
     for path in paths:
         try:
             data = json.loads(path.read_text(encoding="utf-8") or "{}")
         except (OSError, ValueError):
             continue
-        hooks = data.get("hooks") if isinstance(data, dict) else None
-        groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
-        if isinstance(groups, list) and any(
-                isinstance(g, dict) and any(isinstance(h, dict) and str(h.get("command", "")).strip() == _COMMAND
-                                            for h in g.get("hooks") or []) for g in groups):
+        if runs_it(data):
             found.append(path)
     return found

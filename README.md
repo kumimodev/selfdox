@@ -243,15 +243,17 @@ An agent writes files and runs commands faster than you read them. `selfdox agen
 written. It stops the edit when the new text holds a key or password, and it stops commands that would switch the leak
 checks off. The agent is told why, with the value masked, and is asked to read it from an environment variable instead.
 
-For Claude Code or OpenAI Codex, run this once in a project (add `--global` for every project):
+Run this once in a project (add `--global` for every project):
 
 ```bash
-selfdox agent-check --install                # Claude Code: adds the check to .claude/settings.json
-selfdox agent-check --install --tool codex   # Codex: adds it to .codex/hooks.json
+selfdox agent-check --install                      # Claude Code: .claude/settings.json
+selfdox agent-check --install --tool codex         # OpenAI Codex: .codex/hooks.json
+selfdox agent-check --install --tool antigravity   # Antigravity CLI: .agents/hooks.json
+selfdox agent-check --install --tool gemini        # Gemini CLI: .gemini/settings.json
 ```
 
-Both keep your other settings. Codex asks you to trust a new hook once: type `/hooks` in Codex. Codex sends each file
-edit as one patch, and selfdox checks every file in it. `selfdox agent-check --print-settings [--tool codex]` shows the
+Each keeps your other settings. Type `/hooks` in the tool to see the check (Codex asks you to trust a new hook there
+once). Codex sends each file edit as one patch, and selfdox checks every file in it. `selfdox agent-check --print-settings [--tool codex]` shows the
 settings it adds. Other tools can pipe the new file text to
 `selfdox agent-check --path <file>`, or a shell command to `selfdox agent-check --shell`. Exit code 2 means stop.
 

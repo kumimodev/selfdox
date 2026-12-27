@@ -95,17 +95,17 @@ def _add_setup_parsers(sub: Any) -> None:
     p = sub.add_parser("init", help="Learn your machines, networks and SSH hosts into a private rules file")
     p.add_argument("--dry-run", action="store_true", help="Show what was detected without writing anything")
     p.add_argument("--force", action="store_true", help="Replace an existing file (a .bak copy is kept)")
-    p = sub.add_parser("agent-check", help="Check an AI agent's edit before it is written (Claude Code or Codex hook, or stdin)",
-                       description="Reads a Claude Code or Codex PreToolUse hook event on stdin and stops edits and commands that "
+    p = sub.add_parser("agent-check", help="Check an AI agent's edit before it is written (hook for Claude Code, Codex, Gemini CLI or Antigravity CLI, or stdin)",
+                       description="Reads a hook event from Claude Code, Codex, Gemini CLI or Antigravity CLI on stdin and stops edits and commands that "
                                    "would write a key or switch the leak checks off (exit 2). With --path, reads the new "
                                    "content of that file on stdin instead; with --shell, a shell command.")
     p.add_argument("--path", default=None, help="Check stdin as the new content of this file (for other tools)")
     p.add_argument("--shell", action="store_true", help="Check stdin as a shell command (for other tools)")
     p.add_argument("--print-settings", action="store_true", help="Print the hook settings that turn this on")
     p.add_argument("--install", action="store_true",
-                   help="Add the check to this project's .claude/settings.json, or .codex/hooks.json with --tool codex "
-                        "(with --global: the one in your home folder)")
-    p.add_argument("--tool", choices=["claude", "codex"], default="claude",
+                   help="Add the check to this project's .claude/settings.json (or, with --tool, .codex/hooks.json, "
+                        ".gemini/settings.json or .agents/hooks.json; with --global: the one in your home folder)")
+    p.add_argument("--tool", choices=["claude", "codex", "gemini", "antigravity"], default="claude",
                    help="The AI coding tool for --install and --print-settings (default: claude, for Claude Code)")
     p.add_argument("--global", dest="is_global", action="store_true", help="With --install: for every project")
     p.add_argument("--config", default=None)
@@ -673,41 +673,37 @@ def _run_agent_check(args: argparse.Namespace) -> int:
         try:
             target = agent_check.settings_path(args.tool, root, args.is_global)
             print(_tilde(agent_check.install(target, agent_check.SETTINGS[args.tool])))
-            if args.tool == "codex":
-                print("Codex asks you to trust new hooks once: open Codex and type /hooks.")
+            if args.tool in ("codex", "antigravity", "gemini"):
+                print("Check that the tool shows it: type /hooks in it (Codex asks you to trust a new hook there once).")
         except (OSError, ValueError) as exc:
             print(f"selfdox agent-check: {_tilde(exc)}", file=sys.stderr)
             return agent_check.TOOL_ERROR
         return 0
     raw = sys.stdin.read()
     try:
-        if not (args.path or args.shell) and agent_check.hook_event(raw) == "PostToolUse":
-            _, _, cwd = agent_check.parse_hook_input(raw)
-            root = agent_check._repo_root(cwd if cwd.is_dir() else Path.cwd())
-            cfg = load_config(explicit_path=args.config, repo_root=root, detect_self=True)
-            verdict = agent_check.check_after_command(cfg, root)
-            if verdict.blocked:
-                print(verdict.message(), file=sys.stderr)
-                return agent_check.BLOCK
-            return agent_check.ALLOW
         if args.path or args.shell:
-            tool, tool_input, cwd = ("Bash", {"command": raw}, Path.cwd()) if args.shell else (
-                "Write", {"file_path": args.path, "content": raw}, Path.cwd())
+            call = agent_check.HookCall(*(("Bash", {"command": raw}) if args.shell else
+                                          ("Write", {"file_path": args.path, "content": raw})), Path.cwd(), "", "claude")
         else:
-            tool, tool_input, cwd = agent_check.parse_hook_input(raw)
-        root = agent_check._repo_root(cwd if cwd.is_dir() else Path.cwd())
+            call = agent_check.read_hook(raw)
+        root = agent_check._repo_root(call.cwd if call.cwd.is_dir() else Path.cwd())
         cfg = load_config(explicit_path=args.config, repo_root=root, detect_self=True)
-        verdict = agent_check.check_tool_call(cfg, root, tool, tool_input)
-        if tool == "Bash" and not verdict.blocked and not args.shell:
-            agent_check.mark_start(root)
+        if call.event == "PostToolUse":
+            verdict = agent_check.check_after_command(cfg, root)
+        else:
+            verdict = agent_check.check_tool_call(cfg, root, call.tool, call.tool_input)
+            if call.tool == "Bash" and not verdict.blocked and not args.shell:
+                agent_check.mark_start(root)
     except Exception as exc:  # noqa: BLE001 - a broken check must never stop the agent's work
         print(f"selfdox agent-check could not run ({type(exc).__name__}: {exc}); the change was not checked.",
               file=sys.stderr)
         return agent_check.TOOL_ERROR
-    if verdict.blocked:
-        print(verdict.message(), file=sys.stderr)
-        return agent_check.BLOCK
-    return agent_check.ALLOW
+    code, out, err = agent_check.answer(call, verdict)
+    if out:
+        print(out)
+    if err:
+        print(err, file=sys.stderr)
+    return code
 
 
 def _run_hook(args: argparse.Namespace) -> int:
@@ -806,8 +802,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         here = agent_check._repo_root(Path.cwd())
         agent_on = [_tilde(p) for p in agent_check.installed_in(
             [Path.home() / ".claude" / "settings.json", here / ".claude" / "settings.json",
-             here / ".claude" / "settings.local.json", agent_check.settings_path("codex", here, True),
-             agent_check.settings_path("codex", here, False)])]
+             here / ".claude" / "settings.local.json",
+             *(agent_check.settings_path(t, here, g) for t in ("codex", "gemini", "antigravity") for g in (True, False))])]
         if args.as_json:
             print(
                 json.dumps(
@@ -838,7 +834,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"AI agent check: on ({', '.join(agent_on)})")
             else:
                 print("AI agent check: off. To check what Claude Code writes before it is written: "
-                      "selfdox agent-check --install (for Codex: --install --tool codex)")
+                      "selfdox agent-check --install (other tools: --tool codex, gemini or antigravity)")
         return int(ExitCode.CLEAN)
 
     if args.command == "scan":

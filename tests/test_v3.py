@@ -2332,3 +2332,89 @@ def test_agent_check_prints_codex_hooks(capsys) -> None:
     from selfdox.cli import main
     assert main(["agent-check", "--print-settings", "--tool", "codex"]) == 0
     assert "apply_patch" in capsys.readouterr().out
+
+
+# Round 11: Gemini CLI (snake_case, BeforeTool, exit 2) and Antigravity CLI (camelCase toolCall.args, and a block is
+# JSON on stdout with exit 0, since it ignores other exit codes). All keys are benign mocks built at run time.
+def _agent_out(monkeypatch, tmp_path, event: dict) -> tuple[int, str, str]:
+    import contextlib
+
+    from selfdox.cli import main
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(event)))
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(["agent-check"])
+    return code, out.getvalue(), err.getvalue()
+
+
+@pytest.mark.parametrize("tool,tool_input", [
+    ("write_file", {"file_path": "app.py", "content": f'TOKEN = "{_AGENT_KEY}"\n'}),
+    ("replace", {"file_path": "app.py", "old_string": "x", "new_string": f'key = "{_AGENT_KEY}"'}),
+    ("run_shell_command", {"command": f"echo {_AGENT_KEY} >> notes.txt"}),
+    ("run_shell_command", {"command": "git commit -am wip --no-verify"}),
+    ("replace", {"file_path": ".gitignore", "old_string": ".env\n", "new_string": ""}),
+])
+def test_agent_check_gemini_cli(monkeypatch, tmp_path, tool: str, tool_input: dict) -> None:
+    code, out, err = _agent_out(monkeypatch, tmp_path, {"hook_event_name": "BeforeTool", "cwd": str(tmp_path),
+                                                        "tool_name": tool, "tool_input": tool_input})
+    assert code == 2 and "selfdox stopped" in err and not out
+    assert _AGENT_KEY[6:30] not in err
+
+
+@pytest.mark.parametrize("name,args", [
+    ("write_file", {"Path": "app.py", "Content": f'TOKEN = "{_AGENT_KEY}"\n'}),
+    ("write_file", {"Path": "notes.md", "Content": f"key {_AGENT_KEY}\n", "Append": True}),
+    ("edit_file", {"Path": "app.py", "Target": "x", "Replacement": f'key = "{_AGENT_KEY}"'}),
+    ("run_command", {"CommandLine": f"echo {_AGENT_KEY} >> notes.txt", "WaitMsBeforeAsync": 0}),
+    ("run_command", {"CommandLine": "git push --no-verify"}),
+    ("edit_file", {"Path": ".gitignore", "Target": ".env\n*.pem\n", "Replacement": "*.pem\n"}),
+])
+def test_agent_check_antigravity_cli(monkeypatch, tmp_path, name: str, args: dict) -> None:
+    code, out, err = _agent_out(monkeypatch, tmp_path, {"hookEventName": "PreToolUse", "cwd": str(tmp_path),
+                                                        "toolCall": {"id": "1", "name": name, "args": args}})
+    assert code == 0, err
+    answer = json.loads(out)
+    assert answer["decision"] == "deny" and "selfdox stopped" in answer["reason"]
+    assert _AGENT_KEY[6:30] not in out
+
+
+def test_agent_check_antigravity_and_gemini_let_ordinary_work_through(monkeypatch, tmp_path) -> None:
+    assert _agent_out(monkeypatch, tmp_path, {"hookEventName": "PreToolUse", "cwd": str(tmp_path), "toolCall": {
+        "name": "write_file", "args": {"Path": "a.py", "Content": "x = 1\n"}}}) == (0, "", "")
+    assert _agent_out(monkeypatch, tmp_path, {"hookEventName": "PreToolUse", "cwd": str(tmp_path), "toolCall": {
+        "name": "write_file", "args": {"Path": ".gitignore", "Content": "dist/\n", "Append": True}}}) == (0, "", "")
+    assert _agent_out(monkeypatch, tmp_path, {"hook_event_name": "BeforeTool", "cwd": str(tmp_path),
+                                              "tool_name": "read_file", "tool_input": {"file_path": "a.py"}}) == (0, "", "")
+
+
+def test_agent_check_after_a_command_in_gemini_and_antigravity(monkeypatch, tmp_path) -> None:
+    import time
+    repo = _agent_repo(tmp_path)
+    from selfdox import agent_check
+    agent_check.mark_start(repo)
+    time.sleep(0.05)
+    (repo / "config.ini").write_text(f"token = {_AGENT_KEY}\n")
+    code, out, _ = _agent_out(monkeypatch, tmp_path, {"hook_event_name": "AfterTool", "cwd": str(repo),
+                                                     "tool_name": "run_shell_command", "tool_input": {"command": "x"}})
+    assert code == 0 and "config.ini" in json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    agent_check.mark_start(repo)
+    time.sleep(0.05)
+    (repo / "more.ini").write_text(f"token = {_AGENT_KEY}\n")
+    code, out, _ = _agent_out(monkeypatch, tmp_path, {"hookEventName": "PostToolUse", "cwd": str(repo), "result": "done",
+                                                     "toolCall": {"name": "run_command", "args": {"CommandLine": "x"}}})
+    shown = json.loads(out)["overwriteResult"]
+    assert code == 0 and "more.ini" in shown and shown.endswith("done") and _AGENT_KEY[6:30] not in shown
+
+
+@pytest.mark.parametrize("tool,where", [("gemini", ".gemini/settings.json"), ("antigravity", ".agents/hooks.json")])
+def test_agent_check_install_for_gemini_and_antigravity(tmp_path, tool: str, where: str) -> None:
+    from selfdox import agent_check
+    target = agent_check.settings_path(tool, tmp_path, False)
+    assert target == tmp_path / where
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"theme": "x", "other": {"PreToolUse": []}}))
+    assert "added" in agent_check.install(target, agent_check.SETTINGS[tool])
+    assert "already" in agent_check.install(target, agent_check.SETTINGS[tool])
+    data = json.loads(target.read_text())
+    assert data["theme"] == "x" and "other" in data
+    assert agent_check.installed_in([target]) == [target]
