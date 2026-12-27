@@ -289,7 +289,7 @@ SECRET_RULES: tuple[SecretRule, ...] = (
     _r("secret-cloudflare-origin-key", "Cloudflare Origin CA key", "v1.0-", r"\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})\b"),
     _r("secret-clojars-token", "Clojars token", "clojars_", r"\b(CLOJARS_[a-z0-9]{60})\b"),
     _r("secret-dynatrace-token", "Dynatrace token", "dt0c01.", r"\b(dt0c01\.[A-Za-z0-9]{24}\.[A-Za-z0-9]{64})\b"),
-    _r("secret-facebook-token", "Facebook access token", "eaa", r"\b(EAA[B-Z][A-Za-z0-9]{100,})\b"),
+    _r("secret-facebook-token", "Facebook access token", "eaa", r"(?<![A-Za-z0-9+/])(EAA[B-Z][A-Za-z0-9]{100,})(?![A-Za-z0-9+/=])"),  # not a run inside base64
     _r("secret-square-token", "Square access token", "sq0atp- sq0csp- eaaa",
        r"\b(sq0(?:atp|csp)-[\w-]{22,60}|EAAA[A-Za-z0-9_-]{60})(?![\w-])"),
     _r("secret-payment-live-key", "Payment or shipping live key", "duffel_live_ shippo_live_ ezak flwseck-",
@@ -372,6 +372,8 @@ def _plausible(rule: SecretRule, value: str) -> bool:
         value = value[len("secret_"):]
     if _PLACEHOLDER_RE.search(value) or len(set(value)) < 6:
         return False
+    if rule.generic and value.startswith("pk.eyJ"):
+        return False  # a Mapbox public token: made to be used in the browser (secret ones start sk.)
     if rule.generic and value[:4].lower() == "your":
         return False  # YourSecurityToken123, YourActualPassword1: the reader is meant to put theirs here
     if "\\u" in value and re.search(r"\\u[0-9a-fA-F]{4}", value):

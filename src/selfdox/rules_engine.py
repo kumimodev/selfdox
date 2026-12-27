@@ -377,6 +377,25 @@ def _only_references(text: str) -> bool:
     return bool(values) and all(_ENV_REFERENCE.match(v) for v in values)
 
 
+# Settings a web build hands to every visitor's browser (Vite, Next.js, Expo, Create React App), and plain settings
+# that are not credentials. A name that still says secret, private or service role is a mistake, not public.
+_PUBLIC_ENV_NAME = re.compile(r"(?i)^(?:export\s+)?(?:(?:VITE|NEXT_PUBLIC|PUBLIC|EXPO_PUBLIC|REACT_APP|NUXT_PUBLIC|GATSBY)_\w+|"
+                              r"\w*(?:_URL|_HOST|_PORT|_MODE|_DEBUG\w*|_ENV|_PROJECT_ID|_REGION|_LOG_LEVEL)|PORT|HOST|NODE_ENV|DEBUG)$")
+_NOT_PUBLIC_NAME = re.compile(r"(?i)secret|private|service_?role|password|passwd|_pass\b|admin")
+
+
+def _only_public_settings(text: str) -> bool:
+    """An env file holding only settings that a web build ships to the browser anyway (VITE_SUPABASE_URL and its
+    publishable key, as app builders generate them), or plain non-secret settings."""
+    names = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        names.append(line.split("=", 1)[0].strip())
+    return bool(names) and all(_PUBLIC_ENV_NAME.match(n) and not _NOT_PUBLIC_NAME.search(n) for n in names)
+
+
 _PREFIXES = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,3})\b")
 
 
@@ -1299,6 +1318,10 @@ class CustomRulesEngine:
         if by_name and by_name.rule_id == "risky-env-file" and by_name.severity != "info" and _only_references(text):
             by_name.severity = "info"
             by_name.metadata["softened"] = "only references to a password manager or other variables"
+        elif by_name and by_name.rule_id == "risky-env-file" and by_name.severity != "info" and _only_public_settings(text):
+            by_name.severity = "info"
+            by_name.metadata["softened"] = "only settings a web build shows every visitor anyway"
+            by_name.message += " (only browser-public settings here, such as VITE_ or NEXT_PUBLIC_ ones)"
         findings, suppressed = self.scan_text(rel_path, text)
         return named + findings, suppressed, False
 

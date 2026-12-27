@@ -135,3 +135,36 @@ def test_dossier_names_ai_tools(tmp_path):
     assert found.facts["aitool"] == {"Claude Code": 1, "Cursor": 1}
     text = dossier.plain("\n".join(line.text for line in dossier.write([found])))
     assert "Codes with Claude Code and Cursor" in text or "Codes with Cursor and Claude Code" in text
+
+
+# Apps made with AI app builders (Lovable, Bolt, v0) commit a .env holding only what the browser gets anyway.
+def test_env_file_with_only_browser_public_settings_is_a_note():
+    engine = _engine()
+    public = b"VITE_SUPABASE_PROJECT_ID=abcdefghijklmnop\nVITE_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOi.x.y\nVITE_SUPABASE_URL=https://abc.supabase.co\n"
+    found = engine.scan_bytes(".env", public)[0]
+    assert [(f.rule_id, f.severity) for f in found if f.rule_id == "risky-env-file"] == [("risky-env-file", "info")]
+    for secret in (b"VITE_SUPABASE_URL=https://abc.supabase.co\nSUPABASE_SERVICE_ROLE_KEY=x\n",
+                   b"EMAIL_USER=a\nEMAIL_PASS=b\n", b"VITE_ADMIN_PASSWORD=x\n", b"PORT=3000\nJWT_SECRET=x\n"):
+        found = engine.scan_bytes(".env", secret)[0]
+        assert [f.severity for f in found if f.rule_id == "risky-env-file"] == ["warning"], secret
+
+
+def test_mapbox_public_token_is_not_a_secret():
+    token = "pk.eyJ1IjoibmlnaHRvd2wiLCJhIjoiY2x" + "4eHl6MTIzNDU2Nzg5MCJ9.AbCdEf123456"  # benign unit-test mock
+    assert not [f for f in _scan("src/map.ts", f"const MAPBOX_ACCESS_TOKEN = '{token}';") if f.rule_id.startswith("secret")]
+
+
+def test_facebook_token_shape_inside_base64_picture_is_quiet():
+    blob = "AAP/EAA" + "B" + "A1b2C3d4" * 15 + "/AAAA+"  # base64 picture data, not a token
+    assert not [f for f in _scan("public/favicon.svg", f'<image href="data:image/png;base64,{blob}"/>')
+                if f.rule_id == "secret-facebook-token"]
+    token = "EAA" + "B" + "z9Y8x7W6v5U4" * 10  # benign unit-test mock
+    assert [f.rule_id for f in _scan("app.py", f'FB = "{token}"')] == ["secret-facebook-token"]
+
+
+def test_bolt_webcontainer_home_is_nobody():
+    # bolt.new and StackBlitz run every project in a browser container at /home/project.
+    for line in ('* <diff path="/home/project/index.js">',
+                 'import react from "file:///home/project/node_modules/@vitejs/plugin-react/dist/index.mjs";'):
+        assert not [f for f in _scan("app/utils/diff.ts", line) if f.rule_id == "homelab-local-path" and f.severity != "info"]
+    assert [f for f in _scan("notes.md", "see /home/marjorie/notes") if f.rule_id == "homelab-local-path"]
