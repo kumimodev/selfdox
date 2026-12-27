@@ -282,3 +282,35 @@ def test_supabase_storage_policies():
         (2, "info", "Database policy lets anyone read rows"),
         (4, "info", "Database policy lets any signed-in user change every row"),
     ]
+
+
+# Workflow exports (n8n, Langflow, Flowise) keep a setting's name and value in separate JSON fields.
+_K = "Xq7" + "Lm2Pz9Rt4Wv8Ny3Kd6Hs1Bf5"  # benign unit-test mock value
+
+
+@pytest.mark.parametrize("text,found", [
+    ('{"nodes":[{"data":{"node":{"template":{"api_key":{"type":"str","password":true,"value":"' + _K + '"}}}}}]}', True),
+    ('{"template": {"openai_api_key": {\n "display_name": "OpenAI API Key",\n "password": true,\n "value": "' + _K + '"\n}}}', True),
+    ('{"parameters":[{"name":"x-api-key","value":"' + _K + '"}]}', True),
+    ('{"parameters":[{"name":"Authorization","value":"Bearer ' + _K + '"}]}', True),
+    ('{"parameters":[{"name":"Authorization","value":"=Bearer {{ $json.token }}"}]}', False),
+    ('{"parameters":[{"name":"model","value":"gpt-4o-mini-2024"},{"name":"Content-Type","value":"application/json"}]}', False),
+    ('{"template":{"api_key":{"password":true,"value":""},"base_url":{"value":"https://api.openai.com/v1"}}}', False),
+    ('{"template":{"api_key":{"password":true,"value":"OPENAI_API_KEY"}}}', False),
+    ('[{"key":"reset_token_help","value":"We sent you a link"}]', False),
+])
+def test_keys_in_workflow_exports(text: str, found: bool):
+    hits = [f for f in _scan("flows/export.json", text + "\n") if f.checker == "secrets"]
+    assert bool(hits) == found, text
+    assert all(_K not in (f.snippet or "") for f in hits)  # masked
+
+
+def test_workflow_pairs_only_in_json_and_bounded():
+    import time
+
+    from selfdox.rules_engine import _json_name_value_pairs
+    assert _json_name_value_pairs("a.yaml", ['{"name":"x-api-key","value":"' + _K + '"}']) == {}
+    deep = "[" * 100000 + "]" * 100000
+    start = time.perf_counter()
+    assert _json_name_value_pairs("deep.json", ['{"value": 1, "x": ' + deep + "}"]) == {}
+    assert time.perf_counter() - start < 2

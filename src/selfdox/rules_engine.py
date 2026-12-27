@@ -13,6 +13,7 @@ import functools
 import gzip
 import io
 import ipaddress
+import json
 import lzma
 import math
 import os
@@ -263,6 +264,7 @@ def _windowed_secrets(text: str, rules: tuple[SecretRule, ...]):
 
 
 _GENERIC_RULE = next(r for r in SECRET_RULES if r.rule_id == "secret-generic-assignment")
+_AUTH_HEADER_RULE = next(r for r in SECRET_RULES if r.rule_id == "secret-auth-header")
 
 
 def _b64_text(value: str) -> str | None:
@@ -606,6 +608,52 @@ def _never_crash(method):  # type: ignore[no-untyped-def]
     return guarded
 
 
+_NAME_FIELDS = ("name", "key", "display_name", "label", "id")
+
+
+def _json_name_value_pairs(rel_path: str, lines: list[str]) -> dict[int, list[tuple[str, str]]]:
+    """(line number -> [(name, value)]) for JSON objects that keep a setting's name and its value in separate fields,
+    as workflow exports do: {"name": "Authorization", "value": "Bearer …"}, or a field named for a key holding
+    {"password": true, "value": "…"}. Only for .json files up to 5 MB that have "value" fields."""
+    if not rel_path.lower().endswith(".json"):
+        return {}
+    text = "\n".join(lines)
+    if '"value"' not in text or len(text) > 5_000_000:
+        return {}
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return {}
+    found: list[tuple[str, str]] = []
+    stack: list[tuple[object, str]] = [(data, "")]
+    while stack and len(found) < 2000:
+        node, parent = stack.pop()
+        if isinstance(node, dict):
+            value = node.get("value")
+            if isinstance(value, str) and 8 <= len(value) <= 300:
+                names = [node[f] for f in _NAME_FIELDS if isinstance(node.get(f), str)]
+                if node.get("password") is True or node.get("type") in ("password", "secret", "SecretStr"):
+                    names.append(parent or "password")
+                elif parent:
+                    names.append(parent)
+                for name in names:
+                    if len(name) <= 60:
+                        found.append((re.sub(r"[^\w.-]+", "_", name.strip()), value))
+            stack.extend((v, k) for k, v in node.items() if isinstance(v, (dict, list)))
+        elif isinstance(node, list):
+            stack.extend((v, parent) for v in node if isinstance(v, (dict, list)))
+    if not found:
+        return {}
+    where: dict[int, list[tuple[str, str]]] = {}
+    for name, value in found:
+        shown = json.dumps(value)[1:-1]
+        for number, line in enumerate(lines, start=1):
+            if shown in line and '"value"' in line:
+                where.setdefault(number, []).append((name, value))
+                break
+    return where
+
+
 class CustomRulesEngine:
     """Executes multi-brand separation and homelab IP/tailnet/path leak rules."""
 
@@ -910,8 +958,11 @@ class CustomRulesEngine:
         if (self.secrets_enabled and not active_secrets and rel_path.lower().endswith((".yml", ".yaml"))
                 and _YAML_BLOCK_ANYWHERE.search(text)):
             active_secrets = (_GENERIC_RULE,)  # password: | with the value on the next line
+        pairs = _json_name_value_pairs(rel_path, lines) if self.secrets_enabled else {}
+        if pairs and _GENERIC_RULE not in active_secrets:
+            active_secrets = (*active_secrets, _GENERIC_RULE)
         if active_secrets:
-            s_findings, s_sup = self._scan_secrets(rel_path, lines, active_secrets)
+            s_findings, s_sup = self._scan_secrets(rel_path, lines, active_secrets, pairs)
             findings.extend(s_findings)
             suppressed += s_sup
             # A leaked IP can share its line with a password: never print one while reporting the other.
@@ -1017,7 +1068,8 @@ class CustomRulesEngine:
         return list(seen.values())[:20]
 
     def _scan_secrets(
-        self, rel_path: str, lines: list[str], rules: tuple[SecretRule, ...]
+        self, rel_path: str, lines: list[str], rules: tuple[SecretRule, ...],
+        pairs: dict[int, list[tuple[str, str]]] | None = None,
     ) -> tuple[list[Finding], int]:
         findings: list[Finding] = []
         suppressed = 0
@@ -1028,6 +1080,7 @@ class CustomRulesEngine:
         if AI_SETTINGS_RULE in rules and not ai_files.is_settings_file(rel_path):
             rules = tuple(r for r in rules if r is not AI_SETTINGS_RULE)
         yaml = rel_path.lower().endswith((".yml", ".yaml"))
+        pairs = pairs if pairs is not None and _GENERIC_RULE in rules else {}
         for line_num, line in enumerate(lines, start=1):
             if len(line) > 1_000_000:  # one huge minified line: read it in windows, real key formats only
                 hits = list(_windowed_secrets(line, tuple(r for r in rules if not r.generic)))
@@ -1043,6 +1096,16 @@ class CustomRulesEngine:
                     start = line.index(value.group(1))
                     hits.append(type(hit)(hit.rule, hit.value, start, start + len(hit.value)))
                     masked_here.add(hit.value)
+            for name, value in pairs.get(line_num, ()):
+                # {"name": "x-api-key", "value": "…"} (n8n headers) or "openai_api_key": {"password": true, "value": "…"}
+                # (Langflow): judge the value as if it were written name: "value"
+                header = name.lower() in ("authorization", "cookie", "proxy-authorization")
+                shown = f"{name}: {value}" if header else f'{name}: "{value}"'
+                for hit in find_secrets(shown, (_AUTH_HEADER_RULE,) if header else (_GENERIC_RULE,)):
+                    if hit.value in line and not any(h.value == hit.value for h in hits):
+                        start = line.index(hit.value)
+                        hits.append(type(hit)(hit.rule, hit.value, start, start + len(hit.value)))
+                        masked_here.add(hit.value)
             for hit in hits:
                 if hit.rule.rule_id == "secret-private-key" and not _KEY_BODY_RE.search(
                     "\n".join([line[hit.end:], *lines[line_num : line_num + 6]]).replace("\\n", "\n").split("-----END", 1)[0]
