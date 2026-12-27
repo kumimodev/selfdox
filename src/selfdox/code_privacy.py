@@ -174,15 +174,73 @@ def applies(rule: CodeRule, path: str) -> bool:
     return not rule.file_name or bool(rule.file_name.search(path))
 
 
+# Postgres row-level security, as Supabase uses it: the browser talks to the database with a public key, so the
+# policies are all that stands between a visitor and every row. App builders and AI agents often turn them off.
+_RLS_ADVICE = ("with Supabase, anyone holding the public key (every visitor's browser has it) can read and change every "
+               "row. Keep row-level security on, with policies that check auth.uid()")
+_RLS_OFF = CodeRule("code-open-database", "Row-level security switched off", "warning", frozenset({".sql"}), (),
+                    re.compile(""), _RLS_ADVICE)
+_POLICY_WRITE = CodeRule("code-open-database", "Database policy lets anyone change rows", "warning", frozenset({".sql"}),
+                         (), re.compile(""), "true lets every visitor insert, change or delete any row, not only their "
+                         "own. Check auth.uid() in the policy")
+_POLICY_LOGGED_IN = CodeRule("code-open-database", "Database policy lets any signed-in user change every row", "info",
+                             frozenset({".sql"}), (), re.compile(""), "fine for shared data. For users' own records, "
+                             "check auth.uid() so one user cannot change another's")
+_POLICY_INSERT = CodeRule("code-open-database", "Database policy lets anyone add rows", "info", frozenset({".sql"}), (),
+                          re.compile(""), "fine for a public form such as feedback or sign-ups. Anyone can fill the "
+                          "table, so limit what it accepts")
+_POLICY_READ = CodeRule("code-open-database", "Database policy lets anyone read rows", "info", frozenset({".sql"}), (),
+                        re.compile(""), "fine for public data such as posts. Make sure no user details are in the table")
+_STATEMENT = re.compile(r"[^;]{1,20000}")
+_DISABLE_RLS = re.compile(r"(?is)\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w.\"]+)\s+disable\s+row\s+level\s+security")
+_POLICY = re.compile(r"(?is)^\s*create\s+policy\b")
+_POLICY_FOR = re.compile(r"(?is)\bfor\s+(all|select|insert|update|delete)\b")
+_POLICY_TO = re.compile(r"(?is)\bto\s+([\w\s,\"]+?)(?=\busing\b|\bwith\b|$)")
+_ALWAYS_TRUE = re.compile(r"(?is)\b(?:using|with\s+check)\s*\(\s*(?:true|1\s*=\s*1)\s*\)")
+
+
+def _sql(path: str, text: str, local: bool) -> list[tuple[CodeRule, int, int, str]]:
+    found: list[tuple[CodeRule, int, int, str]] = []
+    for m in _STATEMENT.finditer(text):
+        stmt = m.group(0)
+        if "row level" not in stmt.lower() and "policy" not in stmt.lower():
+            continue
+        start = m.start() + len(stmt) - len(stmt.lstrip())
+        line = text.count("\n", 0, start) + 1
+        rule = None
+        if off := _DISABLE_RLS.search(stmt):
+            rule, matched = _RLS_OFF, off.group(0)
+        elif _POLICY.match(stmt) and _ALWAYS_TRUE.search(stmt):
+            stmt = re.sub(r'"[^"]*"|\'[^\']*\'', '""', stmt)  # the policy's name: "Read access for all users" is not SQL
+            action = (_POLICY_FOR.search(stmt) or re.match("(a)", "all")).group(1).lower()  # no FOR means ALL
+            roles = {r.strip().strip('"').lower() for r in ((_POLICY_TO.search(stmt) or re.match("()", "")).group(1) or "public").split(",")}
+            if roles <= {"service_role", "postgres", "supabase_admin"}:
+                continue  # the server's own key: bypasses the policies anyway
+            if action == "select":
+                rule = _POLICY_READ
+            elif action == "insert" and not roles <= {"authenticated"}:
+                rule = _POLICY_INSERT
+            elif roles <= {"authenticated"}:
+                rule = _POLICY_LOGGED_IN
+            else:
+                rule = _POLICY_WRITE
+            matched = " ".join(m.group(0).split())[:120]
+        if rule:
+            found.append((rule if not local else _as_note(rule), line, 1, matched))
+    return found
+
+
 def scan(path: str, lines: list[str], text: str) -> list[tuple[CodeRule, int, int, str]]:
     """Return (rule, line number, column, matched text) for each problem found."""
+    # Tests, and templates people copy and edit (.env.example), describe code rather than run it.
+    local = bool(_TEST_PATH.search(path) or _TEMPLATE.search(path) or _SEED_PATH.search(path))
+    sql = _sql(path, text, local) if path.lower().endswith(".sql") and (
+        "row level" in text.lower() or "policy" in text.lower()) else []
     rules = [r for r in CODE_RULES if any(s in text for s in r.requires) and applies(r, path)
              and (not r.also_needs or r.also_needs in text)]
     if not rules:
-        return []
-    # Tests, and templates people copy and edit (.env.example), describe code rather than run it.
-    local = bool(_TEST_PATH.search(path) or _TEMPLATE.search(path) or _SEED_PATH.search(path))
-    found: list[tuple[CodeRule, int, int, str]] = []
+        return sql
+    found: list[tuple[CodeRule, int, int, str]] = sql
     taken: set[tuple[str, int]] = set()
     for number, line in enumerate(lines, start=1):
         if len(line) > 4000:

@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- **Supabase tables open to everyone.** With Supabase, every visitor's browser holds the public key, so row-level security policies are all that guards the rows. App builders and AI agents often switch them off "for development". SQL files now get:
+  - a warning for `ALTER TABLE … DISABLE ROW LEVEL SECURITY`;
+  - a warning for a policy that lets anyone update, delete or do everything with `USING (true)` / `WITH CHECK (true)`;
+  - notes for policies that let anyone read, anyone add rows (a public form), or any signed-in user change every row.
+  - Policies for the server's own `service_role` key, and those in tests, stay quiet or become notes. The words inside a policy's name ("Read access for all users") are not read as SQL.
+  - Measured on 438 public Supabase migration files from GitHub code search (counts only, deleted afterwards): 31 warnings in 12 files, every one a table that any visitor can change or delete. One example: the `admins` table.
 - **Fewer false alarms in apps made with AI app builders (Lovable, Bolt, v0).** Measured on 70 fresh zero-star apps of this kind (counts only, deleted afterwards): 87% of warnings and blocks were real, now 93%. All 13 blocks are real keys.
   - A `.env` holding only settings a web build shows every visitor anyway (`VITE_`, `NEXT_PUBLIC_`, `EXPO_PUBLIC_`, `REACT_APP_`…, plus URLs, ports and modes) is a note, not a warning. App builders commit one with the public Supabase address and publishable key. A name that says secret, private, password, admin or service role still warns.
   - Mapbox public tokens (`pk.…`) are made for the browser and are no longer called a credential. Secret ones (`sk.…`) still block.

@@ -168,3 +168,44 @@ def test_bolt_webcontainer_home_is_nobody():
                  'import react from "file:///home/project/node_modules/@vitejs/plugin-react/dist/index.mjs";'):
         assert not [f for f in _scan("app/utils/diff.ts", line) if f.rule_id == "homelab-local-path" and f.severity != "info"]
     assert [f for f in _scan("notes.md", "see /home/marjorie/notes") if f.rule_id == "homelab-local-path"]
+
+
+# Supabase: the browser holds the public key, so row-level security policies are all that guards the rows.
+_SQL = '''create table public.profiles (id uuid primary key, email text);
+alter table public.profiles disable row level security;
+create policy "Anyone can update" on public.profiles for update using (true);
+create policy "Read access for all users" on public.posts
+  for select to public using (true);
+create policy "own rows" on public.notes for update using (auth.uid() = user_id);
+create policy "Allow authenticated users to update settings" on settings for update to authenticated using (true);
+create policy "svc" on public.items for all to service_role using (true);
+create policy "Enable all" on public.leads using (true);
+create policy "Anyone can send feedback" on public.feedback for insert with check (true);
+drop policy if exists "Enable all" on public.leads;
+'''
+
+
+def test_supabase_row_level_security():
+    found = [(f.line_number, f.severity, f.message.split(":")[0]) for f in _scan("supabase/migrations/001.sql", _SQL)
+             if f.rule_id == "code-open-database"]
+    assert found == [
+        (2, "warning", "Row-level security switched off"),
+        (3, "warning", "Database policy lets anyone change rows"),
+        (4, "info", "Database policy lets anyone read rows"),
+        (7, "info", "Database policy lets any signed-in user change every row"),
+        (9, "warning", "Database policy lets anyone change rows"),
+        (10, "info", "Database policy lets anyone add rows"),
+    ]
+
+
+def test_supabase_policies_in_tests_are_notes():
+    found = [f for f in _scan("tests/fixtures/schema.sql", _SQL) if f.rule_id == "code-open-database"]
+    assert found and all(f.severity == "info" for f in found)
+
+
+def test_sql_check_is_fast_on_a_huge_statement():
+    import time
+    start = time.perf_counter()
+    _scan("x.sql", "create policy " + "x " * 200000 + " using (true)")
+    _scan("y.sql", "alter table " + "t" * 100000 + " row level")
+    assert time.perf_counter() - start < 2
