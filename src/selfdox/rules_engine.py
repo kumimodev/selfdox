@@ -321,7 +321,7 @@ _SCANNER_CONFIG = re.compile(r"(?i)(?:^|/)(?:\.?gitleaks(?:\.toml|ignore)|\.secr
 # Files where a value is written without quotes: .env, shell, YAML, compose, properties and the like.
 _SETTINGS_FILE = re.compile(r"(?i)(?:^|/)(?:\.env[\w.-]*|[\w.-]+\.env|[\w.-]+\.(?:ya?ml|properties|toml|ini|conf|cfg|sh|bash|zsh)"
                             r"|Dockerfile[\w.-]*|\.?(?:bash|zsh)rc|\.?(?:bash_)?profile|\.zshenv|\.pypirc|\.npmrc|kubeconfig|\.kube/config|[\w.-]*\.tfvars|\.envrc|[\w.-]*\.hcl|[\w.-]*\.(?:bat|cmd)"
-                            r"|\.aws/(?:credentials|config))$")
+                            r"|\.aws/(?:credentials|config)|[\w .-]*\.(?:bru|http|rest))$")
 _DOCS_FILE = re.compile(r"(?i)(?:^|/)(?:docs?|docs_src|documentation|tutorials?|examples?)/|\.(?:rst|md|mdx|adoc|txt)$")
 
 

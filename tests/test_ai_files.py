@@ -314,3 +314,16 @@ def test_workflow_pairs_only_in_json_and_bounded():
     start = time.perf_counter()
     assert _json_name_value_pairs("deep.json", ['{"value": 1, "x": ' + deep + "}"]) == {}
     assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("path,text", [
+    ("bruno/get user.bru", "auth:bearer {\n  token: " + _K + "\n}"),
+    ("requests.http", "GET https://api.example.com/x\nX-Api-Key: " + _K),
+    ("api.postman_collection.json", '{"auth":{"type":"bearer","bearer":[{"key":"token","value":"' + _K + '"}]}}'),
+])
+def test_keys_in_api_client_files(path: str, text: str):
+    assert [f for f in _scan(path, text) if f.checker == "secrets"], path
+
+
+def test_api_client_variables_stay_quiet():
+    assert not [f for f in _scan("bruno/get.bru", "auth:bearer {\n  token: {{accessToken}}\n}") if f.checker == "secrets"]
