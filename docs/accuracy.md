@@ -2,7 +2,7 @@
 
 Last measured: 24 Dec 2026, on selfdox 3.2.3. The totals below leave out two kinds of fresh set: the three (168
 repositories) used for the gap checks in 3.2.3, and the sets each check added in 3.2.4 was tried on (see the
-changelog). Those 3.2.4 checks left the benchmark unchanged.
+changelog). Those 3.2.4 checks, and the checks added in 3.2.5 (each tried on its own fresh set, see the changelog), left the benchmark unchanged.
 
 **96% of the warnings selfdox gives are real**, measured on 7,090 warnings and blocks from 439 repositories, each
 checked by hand. On projects it had never seen, the first count was 91%, 77%, 97%, 96%, 78% and 97% in six fresh

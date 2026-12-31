@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 3.2.5
+
+3.2.4 was prepared but never published, so 3.2.5 is the first release with the 3.2.4 changes below as well as these.
 
 ### Added
 - **Keys in API request files.** Bruno (`.bru`) and REST Client (`.http`, `.rest`) files write headers and tokens without quotes (`x-api-key: …`, `token: …`). They are now read like settings files, and `{{variables}}` stay quiet. Postman and Insomnia exports are covered by the JSON reading below. Measured on 757 public request files from code search (counts only, deleted afterwards): 68 new findings in 36 files. 67 are real keys or tokens. One was a key its own comment called invalid.
